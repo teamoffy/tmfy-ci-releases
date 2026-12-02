@@ -151,15 +151,18 @@ setup_cpu_baseline() {
 	export CPU_BASELINE CPU_BASELINE_FLAGS CPU_BASELINE_RUST_CPU CFLAGS CXXFLAGS
 }
 
-# setup_linux_toolchain — call after the script's apt install (needs mold).
+# setup_linux_toolchain — call after the script's apt install (needs lld).
 # Prefers gcc-16 (newest in 26.04, vs the 15.x default), else falls back to the
-# system compiler. Links via mold; -static-libgcc keeps shipped .so's free of a
-# libgcc_s runtime dep.
+# system compiler. Links via lld: GCC 16 ships libatomic_asneeded.so linker
+# scripts that mold 2.40 (the Ubuntu 26.04 package) cannot parse.
+# -static-libgcc keeps shipped .so's free of a libgcc_s runtime dep.
 setup_linux_toolchain() {
-	if sudo apt-get install -y --no-install-recommends gcc-16 g++-16 >/dev/null 2>&1; then
+	if sudo apt-get install -y --no-install-recommends gcc-16 g++-16 lld >/dev/null 2>&1; then
 		export CC=gcc-16 CXX=g++-16
+	else
+		ensure_cmds lld
 	fi
-	export LDFLAGS="${LDFLAGS:+$LDFLAGS }-fuse-ld=mold -static-libgcc"
+	export LDFLAGS="${LDFLAGS:+$LDFLAGS }-fuse-ld=lld -static-libgcc"
 }
 
 # verify_extract <asset.tar.zst> <dir> — fresh-extract for post-pack checks.

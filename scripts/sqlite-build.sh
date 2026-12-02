@@ -30,7 +30,7 @@ mkdir -p "$prefix" "$out"
 
 if [ "$os" = linux ]; then
 	sudo apt-get update
-	sudo apt-get install -y --no-install-recommends build-essential mold python3 zstd
+	sudo apt-get install -y --no-install-recommends build-essential lld python3 zstd
 	setup_linux_toolchain
 	LDFLAGS="$LDFLAGS -Wl,-rpath,/opt/sqlite/lib"
 	export LDFLAGS

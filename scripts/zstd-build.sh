@@ -31,7 +31,7 @@ mkdir -p "$prefix" "$out"
 if [ "$os" = linux ]; then
 	sudo apt-get update
 	sudo apt-get install -y --no-install-recommends \
-		build-essential cmake ninja-build mold zstd
+		build-essential cmake ninja-build lld zstd
 	setup_linux_toolchain
 else
 	for f in cmake ninja zstd; do

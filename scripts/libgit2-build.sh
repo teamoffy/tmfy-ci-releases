@@ -33,7 +33,7 @@ mkdir -p "$prefix" "$out"
 if [ "$os" = linux ]; then
 	sudo apt-get update
 	sudo apt-get install -y --no-install-recommends \
-		build-essential cmake mold libssl-dev ninja-build pkg-config zstd
+		build-essential cmake libssl-dev lld ninja-build pkg-config zstd
 	setup_linux_toolchain
 else
 	brew list --versions openssl@3 >/dev/null 2>&1 || brew install openssl@3
