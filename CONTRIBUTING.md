@@ -274,6 +274,11 @@ python3 scripts/release-test.py
 (`ubuntu-26.04*` runner labels are registered in `.github/actionlint.yaml`
 until actionlint's runner database catches up.)
 
+Native Linux builds pin the upstream mold release (currently 3.0.0) because
+Ubuntu 26.04's mold 2.40 predates support for GCC 16's
+`libatomic_asneeded.so` linker scripts. `scripts/lib.sh` verifies the
+architecture-specific release archive SHA256 before installing it.
+
 Library packaging configures the final `/opt/<product>` install prefix and
 uses `DESTDIR` for staging. Exported `.pc` and CMake files are checked for
 temporary build paths before packing. libgit2 uses a build-only pkg-config
