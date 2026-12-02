@@ -41,21 +41,29 @@ fetch "$base/sha256sum-arm64.txt" "$work/dl/sha256sum-arm64.txt"
 gh api "repos/k3s-io/k3s/releases/tags/$tag" >"$work/release.json"
 gh_digest() { # <asset-name> -> sha256 or empty
 	jq -r --arg asset "$1" \
-		'.assets[] | select(.name == $asset) | .digest // empty' "$work/release.json" |
-		sed 's/^sha256://'
+		'[.assets[] | select(.name == $asset)] |
+		 if length != 1 then error("expected one matching release asset")
+		 else (.[0].digest // "" | sub("^sha256:"; "")) end' "$work/release.json"
 }
 expected() { # <file> <arch> -> upstream sha256
 	sum=$(awk -v n="$1" '$2 == n { print $1 }' "$work/dl/sha256sum-$2.txt")
 	digest=$(gh_digest "$1")
+	printf '%s\n' "$digest" | grep -Eq '^[0-9a-f]{64}$' || {
+		echo "k3s-mirror.sh: missing or invalid GitHub checksum for $1" >&2
+		exit 1
+	}
+	case "$1" in
+	k3s | k3s-arm64 | k3s-airgap-images-*)
+		printf '%s\n' "$sum" | grep -Eq '^[0-9a-f]{64}$' || {
+			echo "k3s-mirror.sh: missing or invalid upstream checksum for $1" >&2
+			exit 1
+		} ;;
+	esac
 	if [ -n "$sum" ] && [ -n "$digest" ] && [ "$sum" != "$digest" ]; then
 		echo "k3s-mirror.sh: upstream sources disagree on $1 ($sum vs $digest)" >&2
 		exit 1
 	fi
-	if [ -z "$sum" ] && [ -z "$digest" ]; then
-		echo "k3s-mirror.sh: no upstream checksum for $1" >&2
-		exit 1
-	fi
-	printf '%s\n' "${sum:-$digest}"
+	printf '%s\n' "$digest"
 }
 
 for spec in "k3s amd64" "k3s-arm64 arm64" \
@@ -64,7 +72,10 @@ for spec in "k3s amd64" "k3s-arm64 arm64" \
 	"k3s-images.txt amd64"; do
 	# shellcheck disable=SC2086 # word-splitting intended
 	set -- $spec
-	fetch "$base/$1" "$out/$1" "$(expected "$1" "$2")"
+	# An assignment propagates lookup failure; a substitution inside fetch's
+	# arguments does not, and an empty checksum there means no verification.
+	checksum=$(expected "$1" "$2")
+	fetch "$base/$1" "$out/$1" "$checksum"
 done
 
 # install.sh ships in the git tree, not as a release asset — record but do not

@@ -30,6 +30,14 @@ One workflow ([`release.yml`](.github/workflows/release.yml)), one run every
    for the mirrors, layer-format verification for the OCI repacks.
 3. **release-\<product\>** — assembles `SHA256SUMS.txt` and publishes the
    release with notes (upstream URLs/checksums, build recipe, license).
+   CI tools, OCI images, and Pulumi providers publish independently after the
+   build matrix completes, including when another entry fails. A provider
+   still requires all three target archives. New releases remain drafts until
+   uploads finish; discovery ignores drafts, so interrupted uploads are retried.
+   Stack publication waits for the k3s, k3s-system, and OCI release jobs, then
+   checks that every referenced release (including implicit k3s dependencies)
+   is published with payloads and checksums. A failed unrelated image does not
+   block a stack whose dependencies are already available.
 4. **cleanup** — prunes each product's releases beyond the newest
    `KEEP_RELEASES` (45) so fallback versions survive if automation stalls;
    set to `1` for strictly latest-only.
@@ -95,11 +103,14 @@ target, so bump them deliberately via a forced version.
   encode the minor — and `<scope>` is `shared` or the cloud that runs it.
   The check fails if a pinned tag is unavailable.
 - `oci-mirror.sh <name> <repo:tag>` — `skopeo copy` re-encode of one upstream
-  image's linux platforms to a zstd:chunked OCI layout (windows/darwin index
-  entries are dropped: the nodes only pull linux, and the Windows variants
+  image's `linux/amd64` and `linux/arm64` platforms to a zstd:chunked OCI layout
+  (all other architectures and operating systems are dropped; Windows variants
   carry multi-GB layers). Layer-format verification follows, then `pack.sh`
   level 12 (the blobs are already compressed) to a `-oci.tar.zst` asset plus a
   `release-info.env` provenance file. Takes an `OCI_WORK` work dir.
+  The source tag is inspected once, then config reads and copies use that
+  manifest's immutable digest so provenance and payload cannot diverge when
+  an upstream tag moves.
 - `k3s-mirror.sh <version>` — verbatim mirror of the k3s node binaries, zstd
   airgap tarballs, `k3s-images.txt`, and `install.sh`; binaries/airgap are
   verified against upstream `sha256sum-<arch>.txt` and everything else against
@@ -215,6 +226,13 @@ GH_TOKEN=$(gh auth token) GITHUB_REPOSITORY=teamoffy/tmfy-ci-releases \
 
 What runs where:
 
+The supported target set is `linux-x64`, `linux-arm64`, and `darwin-arm64`;
+products publish only their documented subset. Source builders, browser repackers,
+and Linux service repackers reject a target that differs from the host before
+downloading or building. Playwright's dependency bundle also checks the host
+Ubuntu version against its asset label. Cross-platform archive-only repacks
+(OpenJDK, CI tools, and Pulumi plugins) may run on a different host.
+
 - **Published macOS targets** — aws-lc, zlib-ng, zstd, and sqlite build natively on
   macOS with their smoke tests included. Bun repacks and verifies upstream's
   Linux and macOS zips on the Linux runner; sqlite-vec and llama-embedding
@@ -245,11 +263,27 @@ What runs where:
   build ~1 GB plus a full kernel-module compile, so local runs are slower than
   the binary repacks.
 
-Lint:
+Local checks:
 
 ```sh
 shellcheck scripts/*.sh && actionlint
+python3 scripts/platform-test.py
+python3 scripts/release-test.py
 ```
 
 (`ubuntu-26.04*` runner labels are registered in `.github/actionlint.yaml`
 until actionlint's runner database catches up.)
+
+Library packaging configures the final `/opt/<product>` install prefix and
+uses `DESTDIR` for staging. Exported `.pc` and CMake files are checked for
+temporary build paths before packing. libgit2 uses a build-only pkg-config
+view for bundled libssh2 and keeps shared-library dependencies private in
+older upstream CMake exports.
+
+The ZFS extension indexes the matching Flatcar base modules together with ZFS
+inside the developer container. It verifies that base module entries survive
+and that `modprobe --show-depends` resolves ZFS, then ships the combined indexes
+without duplicating base kernel modules. The offline test uses fixtures;
+booting the target Flatcar release and checking coexistence with other kernel
+module extensions remain necessary integration checks. Another extension's
+indexes can still override these files according to sysext overlay ordering.

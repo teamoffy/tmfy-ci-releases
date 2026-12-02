@@ -34,17 +34,12 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
 require_linux "$0" "kernel modules build only on Linux"
-[ -n "${GH_TOKEN:-}" ] || {
-	echo "$0: GH_TOKEN must be set — the zfs tarball is verified via its release asset digest" >&2
-	exit 1
-}
-ensure_cmds gh
-
-case "${FLATCAR_ZFS_PLATFORM:-}" in
-"" | linux-x64) arch=amd64 ;;
+platform="${FLATCAR_ZFS_PLATFORM:-$(native_platform)}"
+case "$platform" in
+linux-x64) arch=amd64 ;;
 linux-arm64) arch=arm64 ;;
 *)
-	echo "$0: unsupported FLATCAR_ZFS_PLATFORM '${FLATCAR_ZFS_PLATFORM}'" >&2
+	echo "$0: unsupported FLATCAR_ZFS_PLATFORM '$platform'" >&2
 	exit 2 ;;
 esac
 case "$(uname -m)" in
@@ -58,6 +53,11 @@ esac
 	echo "$0: refusing to cross-build a kernel module: $arch on $host_arch" >&2
 	exit 2
 }
+[ -n "${GH_TOKEN:-}" ] || {
+	echo "$0: GH_TOKEN must be set — the zfs tarball is verified via its release asset digest" >&2
+	exit 1
+}
+ensure_cmds gh
 flatcar_arch="${arch}-usr"
 case "$arch" in amd64) sysext_arch=x86-64 ;; *) sysext_arch=arm64 ;; esac
 
@@ -65,7 +65,6 @@ case "$arch" in amd64) sysext_arch=x86-64 ;; *) sysext_arch=arm64 ;; esac
 need_pkgs=
 command -v systemd-nspawn >/dev/null 2>&1 || need_pkgs="$need_pkgs systemd-container"
 command -v mksquashfs >/dev/null 2>&1 || need_pkgs="$need_pkgs squashfs-tools"
-command -v depmod >/dev/null 2>&1 || need_pkgs="$need_pkgs kmod"
 command -v bunzip2 >/dev/null 2>&1 || need_pkgs="$need_pkgs bzip2"
 command -v unsquashfs >/dev/null 2>&1 || need_pkgs="$need_pkgs squashfs-tools"
 if [ -n "$need_pkgs" ]; then
@@ -79,6 +78,7 @@ sudo rm -rf "$work"
 mkdir -p "$out"
 export UPSTREAM_SHA_LOG="$work/upstream-sha256.txt"
 : >"$UPSTREAM_SHA_LOG"
+cp "$script_dir/build-module-indexes.sh" "$work/build-module-indexes.sh"
 
 zfs_url="https://github.com/openzfs/zfs/releases/download/zfs-${zfs_v}/zfs-${zfs_v}.tar.gz"
 zfs_asset="zfs-${zfs_v}.tar.gz"
@@ -160,6 +160,13 @@ fi
   || [ -f "${STAGE}/usr/lib/modules/${KVER}/extra/zfs/zfs.ko.xz" ] \
   || { echo "zfs.ko was not produced under /usr/lib/modules/${KVER}/extra" >&2; exit 1; }
 
+# Sysext files overlay the base OS's indexes, so indexing only extra/zfs
+# would hide the base kernel's modules. Generate a combined index using this
+# exact Flatcar release's module tree, without packaging duplicate base .ko's.
+sh /mnt/work/build-module-indexes.sh \
+  "/lib/modules/${KVER}" "${STAGE}/usr/lib/modules/${KVER}" \
+  /tmp/combined-modules "$KVER"
+
 echo "$KVER" > /tmp/kver
 INNER
 chmod +x "$work/build-inner.sh"
@@ -193,9 +200,7 @@ ARCHITECTURE=${sysext_arch}
 EXTENSION_RELOAD_MANAGER=1
 EOF
 
-# depmod so `modprobe zfs` resolves the dependency chain (spl -> zfs) from the
-# merged tree instead of failing on a missing modules.dep.
-sudo depmod -b "$tree/usr" "$kver"
+# The developer container generated these against the base OS plus ZFS.
 [ -s "$tree/usr/lib/modules/$kver/modules.dep" ] || {
 	echo "depmod did not produce modules.dep" >&2
 	exit 1

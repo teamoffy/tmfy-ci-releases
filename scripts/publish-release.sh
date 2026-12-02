@@ -47,7 +47,11 @@ if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
 	gh release edit "$tag" --repo "$repo" --title "$title" --notes-file "$notes"
 else
 	gh release create "$tag" --repo "$repo" \
+		--draft \
 		--title "$title" \
 		--notes-file "$notes" \
 		"$assets"/*
 fi
+# Publish only after every upload and notes update succeeds. This also recovers
+# a draft left behind by an interrupted create/upload on an earlier run.
+gh release edit "$tag" --repo "$repo" --draft=false

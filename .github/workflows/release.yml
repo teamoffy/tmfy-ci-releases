@@ -1634,6 +1634,7 @@ jobs:
           - Source: https://github.com/k3s-io/k3s/releases/download/v${K3S_VERSION}/k3s-images.txt, verified against its GitHub asset digest. Images disabled in the deployment (traefik, metrics-server, and klipper-lb) are skipped.
           - Images (upstream digest -> layout digest):
           ${image_lines}
+          - Platforms: upstream linux/amd64 and linux/arm64 variants only.
           - Repack: \`skopeo copy --all --dest-compress-format zstd:chunked --dest-compress-level 19 --dest-force-compress-format\`; layers re-encoded, so digests differ from upstream.
           - Use: extract the asset (its root is an OCI layout dir), then \`skopeo copy --all --preserve-digests oci:<dir>:<tag> docker://<registry>/<repo>:<tag>\`, or feed an OCI-layout consumer directly (e.g. sync-oci-to-s3.sh).
           - Verify: \`sha256sum -c SHA256SUMS.txt\`
@@ -1848,7 +1849,7 @@ jobs:
 
   release-ci-tools:
     needs: [check, build-ci-tools]
-    if: needs.check.outputs.tools_build == 'true' && needs.build-ci-tools.result == 'success'
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.tools_build == 'true' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     permissions:
@@ -1926,7 +1927,7 @@ jobs:
 
   release-pulumi-plugins:
     needs: [check, build-pulumi-plugins]
-    if: needs.check.outputs.pulumi_plugins_build == 'true' && needs.build-pulumi-plugins.result == 'success'
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.pulumi_plugins_build == 'true' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
     permissions:
@@ -1947,6 +1948,11 @@ jobs:
           pattern: pulumi-plugin-${{ matrix.name }}-*
           merge-multiple: true
           path: assets
+      - name: Require every provider target
+        env:
+          PROVIDER_NAME: ${{ matrix.name }}
+          PROVIDER_VERSION: ${{ matrix.version }}
+        run: python3 scripts/verify-provider-assets.py assets "$PROVIDER_NAME" "$PROVIDER_VERSION"
       - name: Publish release
         run: |
           set -eu
@@ -1964,7 +1970,7 @@ jobs:
           EOF
 
   # ---------------------------------------------------------- oci mirrors
-  # One matrix cell per image: skopeo re-encodes every published arch to
+  # One matrix cell per image: skopeo re-encodes linux/amd64 and linux/arm64 to
   # zstd:chunked in a single copy, so there is no separate platform matrix.
   build-oci-mirror:
     needs: check
@@ -1997,7 +2003,7 @@ jobs:
 
   release-oci-mirror:
     needs: [check, build-oci-mirror]
-    if: needs.check.outputs.oci_build == 'true' && needs.build-oci-mirror.result == 'success'
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.oci_build == 'true' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 20
     permissions:
@@ -2027,6 +2033,7 @@ jobs:
           zstd:chunked mirror of upstream image \`$REF\`, packed as an OCI image layout in tar.zst.
 
           - Upstream: \`$REF\` (top-level manifest digest \`$UPSTREAM_DIGEST\`)
+          - Platforms: upstream linux/amd64 and linux/arm64 variants only.
           - Repack: \`skopeo copy --all --dest-compress-format zstd:chunked --dest-compress-level 19 --dest-force-compress-format\`; all layers re-encoded, so digests differ from upstream. This layout's top-level digest: \`$OCI_DIGEST\`
           - Layout: the archive root is \`oci-$NAME-$VERSION/\` — an OCI image layout (\`index.json\` + \`blobs/\`), tagged \`$TAG\`
           - Use: extract, then seed a registry that accepts OCI zstd layers with \`skopeo copy --all --preserve-digests oci:oci-$NAME-$VERSION:$TAG docker://<registry>/<repo>:$TAG\`. Preserving digests keeps the zstd:chunked metadata so containers/storage clients with partial pulls enabled can use range requests and reuse chunks. The extracted layout can also feed an OCI-layout consumer directly (e.g. sync-oci-to-s3.sh, or \`skopeo copy oci:... oci-archive:...\` for \`ctr images import\`).
@@ -2039,8 +2046,8 @@ jobs:
   # stacks.txt declarations. The tag is content-addressed, so an unchanged
   # resolution publishes nothing.
   release-stacks:
-    needs: [check]
-    if: needs.check.outputs.stacks_build == 'true'
+    needs: [check, release-k3s, release-k3s-system, release-oci-mirror]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.stacks_build == 'true' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     permissions:
@@ -2057,6 +2064,8 @@ jobs:
         with:
           name: stacks
           path: assets
+      - name: Verify published stack dependencies
+        run: python3 scripts/verify-stack-releases.py assets/stacks.txt
       - name: Publish release
         run: |
           set -eu

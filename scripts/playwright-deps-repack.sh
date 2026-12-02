@@ -33,6 +33,10 @@ esac
 	exit 2
 }
 platform="${PW_DEPS_PLATFORM:-ubuntu-${VERSION_ID}-${arch}}"
+[ "$platform" = "ubuntu-${VERSION_ID}-${arch}" ] || {
+	echo "playwright-deps-repack.sh: target $platform does not match host ubuntu-${VERSION_ID}-${arch}" >&2
+	exit 2
+}
 
 ensure_cmds npm zstd
 

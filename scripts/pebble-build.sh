@@ -23,6 +23,7 @@ esac
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
+require_native_platform pebble-build.sh "$platform"
 require_linux pebble-build.sh "upstream ships Linux binaries only"
 rm -rf "$work"
 mkdir -p "$prefix/bin" "$prefix/test" "$out"

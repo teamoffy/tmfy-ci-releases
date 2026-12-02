@@ -21,6 +21,7 @@ prefix="$work/stage/opt/mysql"
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
+require_native_platform mysql-repack.sh "$platform"
 require_linux mysql-repack.sh "the generic tarballs and the asset both target Linux runners"
 
 case "$platform" in
