@@ -12,6 +12,10 @@ matrix. The newest 45 releases per product are kept.
 
 ## Products
 
+Supported targets are Linux x64, Linux arm64, and macOS arm64 (Apple Silicon).
+Each product publishes the subset listed below; Intel macOS, Windows, 32-bit
+targets, and other Linux architectures are outside this mirror's scope.
+
 | Product | Tracks | Targets | Installs to |
 |---|---|---|---|
 | aws-lc | [aws/aws-lc](https://github.com/aws/aws-lc) | linux-x64, linux-arm64, darwin-arm64 | `/opt/aws-lc` |
@@ -142,7 +146,9 @@ they resolve to that single release.
 `oci-<name>/v<version>` releases repack upstream platform images as **zstd:chunked**
 OCI image layouts (`skopeo copy --all --dest-compress-format zstd:chunked
 --dest-compress-level 19`), one `<product>-<version>-oci.tar.zst` asset per
-image covering every published architecture. The tracked set lives in
+image covering the upstream `linux/amd64` and `linux/arm64` variants that exist.
+Other architectures, operating systems, and attestation entries are excluded;
+images with no supported platform fail the build. The tracked set lives in
 [`oci-images.txt`](scripts/oci-images.txt): DaemonSets, CSI sidecars, cloud
 controllers, and upgrade images. Tags come from each row's source — an
 upstream GitHub release, a version-sorted registry tag filter, or a

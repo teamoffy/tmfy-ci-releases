@@ -58,6 +58,12 @@ jobs:
       - name: Check CPU baselines
         shell: sh
         run: sh scripts/cpu-baseline-test.sh
+      - name: Check supported platforms
+        # Platform tests are offline; skopeo is replaced by fixture responses.
+        # jq and zstd are provided by the runner image.
+        run: python3 scripts/platform-test.py
+      - name: Check release integrity
+        run: python3 scripts/release-test.py
       - name: Check OCI image manifest
         run: |
           set -eu

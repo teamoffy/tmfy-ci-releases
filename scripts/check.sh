@@ -309,7 +309,7 @@ tool_latest() {
 
 # List all release tags once up front: a per-tag lookup can't distinguish
 # "missing" from an API error, and a spurious build would replace good assets.
-existing_tags=$(gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[].tag_name')
+existing_tags=$(published_release_tags "$repo")
 
 decide() { # <product> <version>
 	p=$1

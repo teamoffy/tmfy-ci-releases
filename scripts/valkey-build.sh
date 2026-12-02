@@ -18,6 +18,7 @@ prefix="$work/stage/opt/valkey"
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
+require_native_platform valkey-build.sh "$platform"
 setup_cpu_baseline "$platform"
 require_linux valkey-build.sh "unpacks Linux server binaries and needs cargo for the bloom module"
 

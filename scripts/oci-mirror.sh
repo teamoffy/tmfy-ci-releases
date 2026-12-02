@@ -1,7 +1,7 @@
 #!/bin/sh
 # Mirror one upstream image as a zstd:chunked OCI image layout, packed into a
-# tar.zst release asset. Only linux platforms are kept — windows variants carry
-# multi-GB base layers the nodes cannot use (gcp-pd-csi-driver: 4.4 GB total,
+# tar.zst release asset. Only linux/amd64 and linux/arm64 are kept. Windows
+# variants carry multi-GB base layers the nodes cannot use (gcp-pd-csi-driver: 4.4 GB total,
 # 0.26 GB of it linux) and blow GitHub's 2 GiB asset cap. Every layer is
 # re-encoded to zstd:chunked, which lets containers/storage clients use range
 # requests and reuse chunks during partial pulls. Writes release-info.env
@@ -41,19 +41,36 @@ mkdir -p "$out" "$work/stage"
 raw="$work/upstream-manifest.json"
 skopeo inspect --raw "docker://$ref" >"$raw"
 upstream_digest=$(sha256_of "$raw")
+# Resolve the mutable tag once. All subsequent reads and retries use the same
+# immutable manifest, including single-image config inspection.
+source_ref="${ref%:*}@sha256:$upstream_digest"
 
-# Keep every linux/* platform the index ships, drop everything else (windows,
-# darwin, attestations). Single-manifest images carry no platform list and
-# copy as-is; an index with zero linux platforms is a bug worth failing on.
-platforms=$(jq -r '[.manifests[]? | select(.platform.os == "linux") |
-	"linux/" + .platform.architecture] | unique | join(",")' "$raw")
-if jq -e 'has("manifests")' "$raw" >/dev/null && [ -z "$platforms" ]; then
-	echo "oci-mirror.sh: $ref: image index has no linux platforms" >&2
-	exit 1
+# Keep only the node architectures we support, dropping other Linux arches,
+# other operating systems, and attestations. Use the same filter after copying.
+supported_manifests() {
+	jq '[.manifests[]? | select(.platform.os == "linux" and
+		(.platform.architecture == "amd64" or .platform.architecture == "arm64"))]' "$1"
+}
+platforms=$(supported_manifests "$raw" | jq -r '[.[] |
+	"linux/" + .platform.architecture] | unique | join(",")')
+if jq -e 'has("manifests")' "$raw" >/dev/null; then
+	[ -n "$platforms" ] || {
+		echo "oci-mirror.sh: $ref: image index has no supported Linux platforms" >&2
+		exit 1
+	}
+else
+	# A single manifest has no platform descriptor; inspect its config before
+	# downloading layers, rather than assuming it targets a supported node.
+	skopeo inspect --config "docker://$source_ref" >"$work/upstream-config.json"
+	jq -e '.os == "linux" and (.architecture == "amd64" or .architecture == "arm64")' \
+		"$work/upstream-config.json" >/dev/null || {
+		echo "oci-mirror.sh: $ref: unsupported single-image platform" >&2
+		exit 1
+	}
 fi
-# --multi-arch with a platform list skips downloading non-linux blobs, but
+# --multi-arch with a platform list skips downloading unsupported blobs, but
 # needs a recent skopeo — feature-detect via its help text and fall back to
-# --all. Either way the non-linux index entries are pruned after the copy.
+# --all. Either way unsupported index entries are pruned after the copy.
 set -- --all
 if [ -n "$platforms" ] && skopeo copy --help 2>&1 | grep -q 'comma-separated'; then
 	set -- --multi-arch "$platforms"
@@ -68,7 +85,7 @@ attempt=1
 while :; do
 	rm -rf "$layout"
 	if skopeo copy "$@" --dest-compress-format zstd:chunked --dest-compress-level 19 \
-		--dest-force-compress-format "docker://$ref" "oci:$layout:$tag"; then
+		--dest-force-compress-format "docker://$source_ref" "oci:$layout:$tag"; then
 		break
 	fi
 	[ "$attempt" -lt 3 ] || exit 1
@@ -82,23 +99,23 @@ done
 jq -e '.manifests | length == 1' "$layout/index.json" >/dev/null
 blob_path() { printf '%s/blobs/%s/%s\n' "$layout" "${1%%:*}" "${1#*:}"; }
 
-# Drop non-linux entries from the copied index. --multi-arch leaves them as
+# Drop unsupported entries from the copied index. --multi-arch leaves them as
 # dangling refs on skopeo without --strip-removed-platforms; --all copies
-# their blobs — either way the layout ships linux-only. The rewritten index
-# becomes a new blob; blobs nothing references are removed.
+# their blobs — either way the layout ships only supported platforms. The
+# rewritten index becomes a new blob; unreferenced blobs are removed.
 case "$(jq -r '.manifests[0].mediaType' "$layout/index.json")" in
 *image.index* | *manifest.list*)
 	top_digest=$(jq -r '.manifests[0].digest' "$layout/index.json")
 	top_blob=$(blob_path "$top_digest")
-	pruned=$(jq '[.manifests[] | select(.platform.os == "linux")]' "$top_blob")
+	pruned=$(supported_manifests "$top_blob")
 	[ "$(printf '%s' "$pruned" | jq 'length')" -gt 0 ] || {
-		echo "oci-mirror.sh: $ref: copied index has no linux manifests" >&2
+		echo "oci-mirror.sh: $ref: copied index has no supported Linux manifests" >&2
 		exit 1
 	}
 	jq --argjson m "$pruned" '.manifests = $m' "$top_blob" >"$work/index-pruned.json"
 	new_digest="sha256:$(sha256_of "$work/index-pruned.json")"
 	mv "$work/index-pruned.json" "$(blob_path "$new_digest")"
-	rm -f "$top_blob"
+	[ "$top_digest" = "$new_digest" ] || rm -f "$top_blob"
 	jq --arg d "$new_digest" \
 		--argjson s "$(wc -c <"$(blob_path "$new_digest")" | tr -d ' ')" \
 		'.manifests[0].digest = $d | .manifests[0].size = $s' \
@@ -121,6 +138,12 @@ esac
 
 top_digest=$(jq -r '.manifests[0].digest' "$layout/index.json")
 check_manifest() {
+	config_digest=$(jq -r '.config.digest' "$1")
+	jq -e '.os == "linux" and (.architecture == "amd64" or .architecture == "arm64")' \
+		"$(blob_path "$config_digest")" >/dev/null || {
+		echo "oci-mirror.sh: ${1##*/} has an unsupported image config platform" >&2
+		exit 1
+	}
 	jq -e '
 		if has("layers") then
 			if .config.mediaType |

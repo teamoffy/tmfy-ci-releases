@@ -22,6 +22,7 @@ esac
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
+require_native_platform zlib-ng-build.sh "$platform"
 setup_cpu_baseline "$platform"
 rm -rf "$work"
 mkdir -p "$prefix" "$out"
@@ -60,14 +61,15 @@ esac
 # shellcheck disable=SC2086
 cmake -S "$src" -B "$work/build" -G Ninja \
 	-DCMAKE_BUILD_TYPE=Release \
-	-DCMAKE_INSTALL_PREFIX="$prefix" \
+	-DCMAKE_INSTALL_PREFIX=/opt/zlib-ng \
+	-DCMAKE_INSTALL_LIBDIR=lib \
 	-DBUILD_SHARED_LIBS=ON \
 	-DZLIB_COMPAT=OFF \
 	-DWITH_NATIVE_INSTRUCTIONS=OFF \
 	-DWITH_RUNTIME_CPU_DETECTION=ON \
 	$extra_cmake
 cmake --build "$work/build" --parallel "$(ncpu)"
-cmake --install "$work/build"
+DESTDIR="$work/stage" cmake --install "$work/build"
 
 # Smoke: link a tiny program against the installed lib and run it.
 cat >"$work/smoke.c" <<'EOF'
@@ -102,6 +104,7 @@ esac
 	echo "product=zlib-ng"
 	echo "version=$version"
 	echo "platform=$platform"
+	echo "install-prefix=/opt/zlib-ng"
 	echo "cpu-baseline=$CPU_BASELINE"
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
@@ -112,6 +115,8 @@ esac
 	echo "cmake=$(cmake --version | head -n 1)"
 	true
 } >"$prefix/BUILD-INFO.txt"
+
+python3 "$script_dir/check-package-metadata.py" "$prefix" "$work"
 
 asset="$out/zlib-ng-${version}-${platform}.tar.zst"
 sh "$script_dir/pack.sh" "$work/stage" "$asset" opt

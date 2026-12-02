@@ -70,6 +70,32 @@ fetch_flatcar() {
 # ncpu — processor count for parallel builds.
 ncpu() { getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4; }
 
+# Drafts (including cancelled first uploads) are not available to consumers.
+published_release_tags() {
+	gh api "repos/$1/releases?per_page=100" --paginate \
+		--jq '.[] | select((.draft | not) and .published_at) | .tag_name'
+}
+
+# native_platform — canonical release target for a supported native host.
+native_platform() {
+	case "$(uname -s)-$(uname -m)" in
+	Linux-x86_64) echo linux-x64 ;;
+	Linux-aarch64) echo linux-arm64 ;;
+	Darwin-arm64) echo darwin-arm64 ;;
+	*) echo "unsupported native host: $(uname -s)-$(uname -m)" >&2; return 1 ;;
+	esac
+}
+
+# require_native_platform <script-name> <target> — builds and native smoke
+# tests must run on the target host, otherwise the asset can be mislabeled.
+require_native_platform() {
+	native_target=$(native_platform) || return 1
+	[ "$2" = "$native_target" ] || {
+		printf '%s: target %s does not match native host %s\n' "$1" "$2" "$native_target" >&2
+		return 1
+	}
+}
+
 # require_linux <script-name> <why> — stop unless the host is Linux. The server
 # products only ever ship to Linux runners, so a macOS run would exercise a
 # different code path than CI for no benefit.

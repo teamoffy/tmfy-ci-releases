@@ -56,7 +56,9 @@ cilium-operator           quay.io/cilium/operator                               
 cilium-envoy              quay.io/cilium/cilium-envoy                               chart:cilium                                      -  chart:cilium  shared
 tetragon                  quay.io/cilium/tetragon                                   cilium/tetragon                                   -  any  shared
 system-upgrade-controller docker.io/rancher/system-upgrade-controller               rancher/system-upgrade-controller                 -  any  shared
-kuberlr-kubectl           docker.io/rancher/kuberlr-kubectl                         rancher/kuberlr-kubectl                           -  any  shared
+# kuberlr-kubectl tags track Rancher minors, which are cut in parallel: GitHub's latest
+# badge follows publish order, not the line. Select the line explicitly; bump v9 with k8s.
+kuberlr-kubectl           docker.io/rancher/kuberlr-kubectl                         registry:^v9\.[0-9]+\.[0-9]+$                  -  any  shared
 kured                     ghcr.io/kubereboot/kured                                  kubereboot/kured                                  -  any  shared
 vector                    docker.io/timberio/vector                                 registry:^[0-9]+\.[0-9]+\.[0-9]+-distroless-libc$  -  any  shared
 upcloud-csi               ghcr.io/upcloudltd/upcloud-csi                            UpCloudLtd/upcloud-csi                            -  any  upcloud

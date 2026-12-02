@@ -18,17 +18,8 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
 
-platform="${CFT_PLATFORM:-}"
-if [ -z "$platform" ]; then
-	case "$(uname -s)-$(uname -m)" in
-	Linux-x86_64) platform=linux-x64 ;;
-	Linux-aarch64) platform=linux-arm64 ;;
-	Darwin-arm64) platform=darwin-arm64 ;;
-	*)
-		echo "chrome-for-testing-repack.sh: unsupported host $(uname -s)-$(uname -m)" >&2
-		exit 2 ;;
-	esac
-fi
+platform="${CFT_PLATFORM:-$(native_platform)}"
+require_native_platform chrome-for-testing-repack.sh "$platform"
 case "$platform" in
 linux-x64) upstream=linux64 ;;
 linux-arm64) upstream=linux-arm64 ;;

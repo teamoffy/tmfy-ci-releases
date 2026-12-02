@@ -19,17 +19,8 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
 
-platform="${PW_BROWSERS_PLATFORM:-}"
-if [ -z "$platform" ]; then
-	case "$(uname -s)-$(uname -m)" in
-	Linux-x86_64) platform=linux-x64 ;;
-	Linux-aarch64) platform=linux-arm64 ;;
-	Darwin-arm64) platform=darwin-arm64 ;;
-	*)
-		echo "playwright-browsers-repack.sh: unsupported host $(uname -s)-$(uname -m)" >&2
-		exit 2 ;;
-	esac
-fi
+platform="${PW_BROWSERS_PLATFORM:-$(native_platform)}"
+require_native_platform playwright-browsers-repack.sh "$platform"
 
 # npx ships with npm; no apt/brew package is named npx.
 ensure_cmds npm zstd
@@ -63,10 +54,10 @@ done
 # needs its system libs first — the same `chromium` dependency group
 # playwright's --with-deps installs.
 case "$platform" in
-linux-*)
+linux-x64 | linux-arm64)
 	PLAYWRIGHT_BROWSERS_PATH="$browsers" \
 		npx --yes "playwright@$version" install-deps chromium >/dev/null ;;
-darwin-*) ;;
+darwin-arm64) ;;
 *)
 	echo "playwright-browsers-repack.sh: unsupported platform '$platform'" >&2
 	exit 2 ;;

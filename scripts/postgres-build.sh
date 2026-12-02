@@ -22,6 +22,7 @@ prefix="$work/stage/opt/postgresql"
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
+require_native_platform postgres-build.sh "$platform"
 setup_cpu_baseline "$platform"
 require_linux postgres-build.sh "VectorChord ships Linux binaries only, and the asset targets Linux runners"
 rm -rf "$work"

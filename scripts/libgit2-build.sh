@@ -25,6 +25,7 @@ esac
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
+require_native_platform libgit2-build.sh "$platform"
 setup_cpu_baseline "$platform"
 rm -rf "$work"
 mkdir -p "$prefix" "$out"
@@ -48,6 +49,18 @@ upstream_sha=$(sha256_of "$tarball")
 printf '%s\n' "$upstream_sha" >"$out/upstream-sha256.txt"
 tar -xzf "$tarball" -C "$work"
 src="$work/libgit2-${version}"
+# Older libgit2 releases export absolute paths to private shared-library
+# dependencies. Keep those paths for the build, not the consumer's CMake
+# interface. Newer releases already declare these dependencies PRIVATE.
+python3 - "$src/src/libgit2/CMakeLists.txt" <<'PYCMAKE'
+from pathlib import Path
+import sys
+file = Path(sys.argv[1])
+source = file.read_text()
+source = source.replace("target_link_libraries(libgit2package ${LIBGIT2_SYSTEM_LIBS})",
+                        "target_link_libraries(libgit2package PRIVATE ${LIBGIT2_SYSTEM_LIBS})")
+file.write_text(source)
+PYCMAKE
 
 # Build libssh2 first, bundled into the prefix; RUNPATH/install-name point at
 # /opt/libgit2/lib.
@@ -70,26 +83,38 @@ esac
 # shellcheck disable=SC2086
 cmake -S "$work/libssh2-libssh2-${libssh2_version}" -B "$work/libssh2-build" -G Ninja \
 	-DCMAKE_BUILD_TYPE=Release \
-	-DCMAKE_INSTALL_PREFIX="$prefix" \
+	-DCMAKE_INSTALL_PREFIX=/opt/libgit2 \
 	-DCMAKE_INSTALL_LIBDIR=lib \
 	-DBUILD_SHARED_LIBS=ON \
 	-DBUILD_EXAMPLES=OFF \
 	-DBUILD_TESTING=OFF \
 	$libssh2_cmake
 cmake --build "$work/libssh2-build" --parallel "$(ncpu)"
-cmake --install "$work/libssh2-build"
+DESTDIR="$work/stage" cmake --install "$work/libssh2-build"
 
+# Build-only pkg-config view: find bundled libssh2 in DESTDIR while leaving
+# the shipped libssh2.pc prefix at its final /opt location. System dependency
+# metadata continues to resolve normally (no global pkg-config sysroot).
+mkdir -p "$work/pkgconfig"
+python3 - "$prefix" "$work/pkgconfig/libssh2.pc" <<'PYPC'
+from pathlib import Path
+import sys
+prefix, output = sys.argv[1:]
+source = Path(prefix, "lib/pkgconfig/libssh2.pc").read_text()
+Path(output).write_text("\n".join("prefix=" + prefix if line.startswith("prefix=") else line
+                                 for line in source.split("\n")))
+PYPC
 # shellcheck disable=SC2086
-cmake -S "$src" -B "$work/build" -G Ninja \
+PKG_CONFIG_PATH="$work/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" cmake -S "$src" -B "$work/build" -G Ninja \
 	-DCMAKE_BUILD_TYPE=Release \
-	-DCMAKE_INSTALL_PREFIX="$prefix" \
+	-DCMAKE_INSTALL_PREFIX=/opt/libgit2 \
 	-DCMAKE_INSTALL_LIBDIR=lib \
 	-DBUILD_SHARED_LIBS=ON \
 	-DBUILD_TESTS=OFF \
 	-DUSE_SSH=libssh2 \
 	$libgit2_cmake
 cmake --build "$work/build" --parallel "$(ncpu)"
-cmake --install "$work/build"
+DESTDIR="$work/stage" cmake --install "$work/build"
 
 # Smoke: link a tiny program against the installed lib and run it.
 cat >"$work/smoke.c" <<'EOF'
@@ -128,6 +153,7 @@ esac
 	echo "product=libgit2"
 	echo "version=${version}-libssh2-${libssh2_version}"
 	echo "platform=$platform"
+	echo "install-prefix=/opt/libgit2"
 	echo "cpu-baseline=$CPU_BASELINE"
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
@@ -144,6 +170,8 @@ esac
 	echo "cmake=$(cmake --version | head -n 1)"
 	true
 } >"$prefix/BUILD-INFO.txt"
+
+python3 "$script_dir/check-package-metadata.py" "$prefix" "$work"
 
 asset="$out/libgit2-${version}-libssh2-${libssh2_version}-${platform}.tar.zst"
 sh "$script_dir/pack.sh" "$work/stage" "$asset" opt
