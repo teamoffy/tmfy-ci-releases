@@ -151,14 +151,53 @@ setup_cpu_baseline() {
 	export CPU_BASELINE CPU_BASELINE_FLAGS CPU_BASELINE_RUST_CPU CFLAGS CXXFLAGS
 }
 
-# setup_linux_toolchain — call after the script's apt install (needs mold).
+# install_pinned_mold — install a mold release new enough to parse GCC 16's
+# libatomic_asneeded.so linker scripts. Ubuntu 26.04 ships mold 2.40, which
+# predates that support; the upstream Linux archives are statically linked and
+# have verified SHA256 digests.
+MOLD_VERSION=3.0.0
+
+install_pinned_mold() {
+	case "$(uname -m)" in
+	x86_64)
+		mold_arch=x86_64
+		mold_sha=6c90d4a474c7c0409dfb575be03a5345878ac14fdba18de8b40fa58c60121189
+		;;
+	aarch64)
+		mold_arch=aarch64
+		mold_sha=52c759d3689babaea4c42af2f31062a74ab83e17ffb5a8090232534c67b70577
+		;;
+	*)
+		echo "install_pinned_mold: unsupported host arch $(uname -m)" >&2
+		return 1
+		;;
+	esac
+	if [ -x /usr/local/bin/ld.mold ] &&
+		/usr/local/bin/ld.mold --version 2>/dev/null | grep -Fq "mold $MOLD_VERSION"; then
+		export PATH="/usr/local/bin:$PATH"
+		return 0
+	fi
+	mold_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mold.XXXXXX")
+	mold_asset="mold-${MOLD_VERSION}-${mold_arch}-linux.tar.gz"
+	mold_log=${UPSTREAM_SHA_LOG:-}
+	UPSTREAM_SHA_LOG=
+	fetch "https://github.com/rui314/mold/releases/download/v${MOLD_VERSION}/${mold_asset}" \
+		"$mold_tmp/$mold_asset" "$mold_sha"
+	UPSTREAM_SHA_LOG="$mold_log"
+	sudo tar -xzf "$mold_tmp/$mold_asset" -C /usr/local --strip-components=1
+	rm -rf "$mold_tmp"
+	export PATH="/usr/local/bin:$PATH"
+}
+
+# setup_linux_toolchain — call after the script's apt install.
 # Prefers gcc-16 (newest in 26.04, vs the 15.x default), else falls back to the
-# system compiler. Links via mold; -static-libgcc keeps shipped .so's free of a
-# libgcc_s runtime dep.
+# system compiler. Links via the pinned mold release; -static-libgcc keeps
+# shipped .so's free of a libgcc_s runtime dep.
 setup_linux_toolchain() {
 	if sudo apt-get install -y --no-install-recommends gcc-16 g++-16 >/dev/null 2>&1; then
 		export CC=gcc-16 CXX=g++-16
 	fi
+	install_pinned_mold
 	export LDFLAGS="${LDFLAGS:+$LDFLAGS }-fuse-ld=mold -static-libgcc"
 }
 

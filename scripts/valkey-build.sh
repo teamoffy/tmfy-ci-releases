@@ -36,7 +36,8 @@ UPSTREAM_SHA_LOG="$work/upstream-sha256s.txt"
 
 # cargo builds the bloom module; build-essential gives rustc a C linker.
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends build-essential cargo mold zstd
+sudo apt-get install -y --no-install-recommends build-essential cargo zstd
+setup_linux_toolchain
 
 # Official server binaries — the "noble" builds on download.valkey.io.
 valkey_url="https://download.valkey.io/releases/valkey-${valkey_version}-noble-${arch}.tar.gz"

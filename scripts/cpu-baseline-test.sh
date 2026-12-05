@@ -92,4 +92,16 @@ if [ "$host_platform" = darwin-arm64 ]; then
 		'int apple_m1_probe;' |
 		compile_probe
 fi
+
+if [ "$host_platform" = linux-x64 ] || [ "$host_platform" = linux-arm64 ]; then
+	# GCC 16 ships a libatomic_asneeded.so linker script that mold 2.40 cannot
+	# parse. Link a real program so the pinned release mold is exercised.
+	setup_linux_toolchain
+	linker_probe=$(mktemp -d)
+	# shellcheck disable=SC2086
+	printf '%s\n' 'int main(void) { return 0; }' |
+		"${CC:-cc}" $CFLAGS $LDFLAGS -x c - -o "$linker_probe/probe"
+	"$linker_probe/probe"
+	rm -rf "$linker_probe"
+fi
 printf '%s\n' 'CPU baseline checks passed'
