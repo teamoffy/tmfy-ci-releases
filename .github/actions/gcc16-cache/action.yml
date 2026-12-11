@@ -1,0 +1,35 @@
+name: gcc16-cache
+description: Restore the GCC 16 deb cache for the current Ubuntu release and arch.
+runs:
+  using: composite
+  steps:
+    - name: Resolve GCC 16 package versions
+      id: resolve
+      shell: sh
+      run: |
+        set -eu
+        sudo apt-get -o Acquire::Retries=3 update -qq
+        . /etc/os-release
+        case "$ID-$VERSION_ID" in
+        ubuntu-*) ;;
+        *)
+          echo "gcc16-cache: unsupported distro $ID-$VERSION_ID" >&2
+          exit 1
+          ;;
+        esac
+        versions=$(apt-cache policy gcc-16 g++-16 |
+          awk '/Candidate:/ && $2 != "(none)" { print $2 }' |
+          sort -u | tr '\n' '-' | sed 's/[^A-Za-z0-9._-]/-/g')
+        [ -n "$versions" ] || {
+          echo "gcc16-cache: gcc-16 has no candidate" >&2
+          exit 1
+        }
+        echo "distro=$ID-$VERSION_ID" >>"$GITHUB_OUTPUT"
+        echo "versions=$versions" >>"$GITHUB_OUTPUT"
+    - name: Restore GCC 16 deb cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/tmfy-gcc16
+        key: gcc16-${{ steps.resolve.outputs.distro }}-${{ runner.arch }}-${{ steps.resolve.outputs.versions }}
+        restore-keys: |
+          gcc16-${{ steps.resolve.outputs.distro }}-${{ runner.arch }}-

@@ -180,6 +180,9 @@ jobs:
           go-version: stable
           check-latest: true
           cache: false
+      - name: Restore GCC 16 cache
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/gcc16-cache
       - name: Build and pack aws-lc
         env:
           AWS_LC_PLATFORM: ${{ matrix.platform }}
@@ -391,6 +394,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Restore GCC 16 cache
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/gcc16-cache
       - name: Build and pack zlib-ng
         env:
           ZLIB_NG_PLATFORM: ${{ matrix.platform }}
@@ -461,6 +467,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Restore GCC 16 cache
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/gcc16-cache
       - name: Build and pack postgres
         env:
           POSTGRES_PLATFORM: ${{ matrix.platform }}
@@ -539,6 +548,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Restore GCC 16 cache
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/gcc16-cache
       - name: Build and pack valkey
         env:
           VALKEY_PLATFORM: ${{ matrix.platform }}
@@ -818,6 +830,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Restore GCC 16 cache
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/gcc16-cache
       - name: Build and pack zstd
         env:
           ZSTD_PLATFORM: ${{ matrix.platform }}
@@ -888,6 +903,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Restore GCC 16 cache
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/gcc16-cache
       - name: Build and pack libgit2
         env:
           LIBGIT2_PLATFORM: ${{ matrix.platform }}
@@ -1207,6 +1225,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Restore GCC 16 cache
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/gcc16-cache
       - name: Build and pack SQLite
         env:
           SQLITE_PLATFORM: ${{ matrix.platform }}

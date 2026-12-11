@@ -44,6 +44,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Restore GCC 16 cache
+        uses: ./.github/actions/gcc16-cache
       - name: Check shell scripts
         run: |
           set -eu

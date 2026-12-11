@@ -189,14 +189,146 @@ install_pinned_mold() {
 	export PATH="/usr/local/bin:$PATH"
 }
 
-# setup_linux_toolchain — call after the script's apt install.
-# Prefers gcc-16 (newest in 26.04, vs the 15.x default), else falls back to the
-# system compiler. Links via the pinned mold release; -static-libgcc keeps
-# shipped .so's free of a libgcc_s runtime dep.
-setup_linux_toolchain() {
-	if sudo apt-get install -y --no-install-recommends gcc-16 g++-16 >/dev/null 2>&1; then
-		export CC=gcc-16 CXX=g++-16
+# install_gcc16 — install the Ubuntu gcc-16/g++-16 toolchain through a cached,
+# parallel deb fetch. apt only resolves the package URLs; the ~270 MB toolchain
+# download runs over several curl connections and is reused across jobs when
+# .github/actions/gcc16-cache restores GCC16_CACHE_DIR.
+install_gcc16() {
+	if command -v gcc-16 >/dev/null 2>&1 && command -v g++-16 >/dev/null 2>&1; then
+		return 0
 	fi
+	_gcc16_cache="${GCC16_CACHE_DIR:-$HOME/.cache/tmfy-gcc16}"
+	mkdir -p "$_gcc16_cache/partial"
+
+	# Resolve the exact deb URLs and hashes without downloading the debs.
+	apt-get --print-uris -y --no-install-recommends --no-upgrade \
+		install gcc-16 g++-16 >"$_gcc16_cache/plan.txt" || return 1
+	grep "^'" "$_gcc16_cache/plan.txt" | tr -d "'" |
+		awk 'NF >= 3 { hash = (NF >= 4 ? $4 : "-"); print $1, $2, $3, hash }' \
+		>"$_gcc16_cache/files.txt"
+	if [ ! -s "$_gcc16_cache/files.txt" ]; then
+		# apt thinks the packages are present; let it reconcile the install.
+		sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+			--no-upgrade gcc-16 g++-16 >/dev/null || return 1
+		command -v gcc-16 >/dev/null 2>&1 && command -v g++-16 >/dev/null 2>&1
+		return
+	fi
+
+	# Drop debs that are no longer part of the resolved set.
+	awk '{ print $2 }' "$_gcc16_cache/files.txt" >"$_gcc16_cache/expected.txt"
+	find "$_gcc16_cache" -maxdepth 1 -name '*.deb' -type f | while IFS= read -r _deb; do
+		grep -Fqx "${_deb##*/}" "$_gcc16_cache/expected.txt" || rm -f "$_deb"
+	done
+	rm -f "$_gcc16_cache"/*.part
+
+	# apt's print-uris keeps the runner's mirror+file indirection. Expand it
+	# against the mirror list so curl can try the next mirror when one is slow.
+	_gcc16_mirror_list="${GCC16_MIRROR_LIST:-/etc/apt/apt-mirrors.txt}"
+	_gcc16_mirrors="$_gcc16_cache/mirrors.txt"
+	: >"$_gcc16_mirrors"
+	if [ -r "$_gcc16_mirror_list" ]; then
+		awk 'NF && $1 !~ /^#/ { print $1 }' "$_gcc16_mirror_list" >"$_gcc16_mirrors"
+	fi
+	[ -s "$_gcc16_mirrors" ] ||
+		printf '%s\n' "https://archive.ubuntu.com/ubuntu/" >"$_gcc16_mirrors"
+
+	export GCC16_CACHE_DIR="$_gcc16_cache"
+	export GCC16_MIRRORS_FILE="$_gcc16_mirrors"
+	# The single-quoted script below is expanded by the inner sh, not this one.
+	# shellcheck disable=SC2016
+	if ! timeout -k 30 "${GCC16_DOWNLOAD_TIMEOUT:-900}" \
+		xargs -P "${GCC16_PARALLEL:-8}" -n 4 sh -c '
+		url=$1 file=$2 size=$3 hash=$4
+		algo=sha256
+		[ "$hash" = "-" ] && hash=
+		case "$hash" in
+		SHA256:*) hash=${hash#SHA256:} ;;
+		MD5Sum:*) algo=md5; hash=${hash#MD5Sum:} ;;
+		*) [ "${#hash}" -eq 32 ] && algo=md5 ;;
+		esac
+		dest=$GCC16_CACHE_DIR/$file
+		hash_file() {
+			case "$algo" in
+			md5)
+				if command -v md5sum >/dev/null 2>&1; then
+					md5sum "$1" | cut -d" " -f1
+				else
+					md5 -q "$1"
+				fi
+				;;
+			*)
+				if command -v sha256sum >/dev/null 2>&1; then
+					sha256sum "$1" | cut -d" " -f1
+				else
+					shasum -a 256 "$1" | cut -d" " -f1
+				fi
+				;;
+			esac
+		}
+		if [ -f "$dest" ] && [ "$(wc -c <"$dest" | tr -d " ")" = "$size" ] &&
+			{ [ -z "$hash" ] || [ "$(hash_file "$dest")" = "$hash" ]; }; then
+			exit 0
+		fi
+		case "$url" in
+		file:*)
+			[ "${url#file:}" = "$dest" ] && exit 0
+			;;
+		esac
+		tmp=$dest.part
+		fetch_deb() {
+			_url=$1
+			rm -f "$tmp"
+			case "$_url" in
+			file:*)
+				cp "${_url#file:}" "$tmp"
+				;;
+			mirror+file:*apt-mirrors.txt*)
+				_path=${_url#*apt-mirrors.txt}
+				while IFS= read -r _mirror; do
+					[ -n "$_mirror" ] || continue
+					curl -fsSL --retry 1 --retry-delay 1 --retry-all-errors \
+						--connect-timeout 15 --speed-limit 32768 --speed-time 15 \
+						-o "$tmp" "${_mirror%/}$_path" && return 0
+				done <"$GCC16_MIRRORS_FILE"
+				return 1
+				;;
+			*)
+				curl -fsSL --retry 1 --retry-delay 1 --retry-all-errors \
+					--connect-timeout 15 --speed-limit 32768 --speed-time 15 \
+					-o "$tmp" "$_url"
+				;;
+			esac
+		}
+		fetch_deb "$url" || exit 1
+		if [ -n "$hash" ] && [ "$(hash_file "$tmp")" != "$hash" ]; then
+			rm -f "$tmp"
+			exit 1
+		fi
+		mv "$tmp" "$dest"
+	' sh <"$_gcc16_cache/files.txt"; then
+		echo "install_gcc16: parallel deb download failed" >&2
+		return 1
+	fi
+
+	# Install from the cache. --no-download keeps apt from silently falling
+	# back to a slow serial mirror if the cache is incomplete.
+	sudo apt-get -o Acquire::Retries=3 -o Dir::Cache::archives="$_gcc16_cache" \
+		-o APT::Keep-Downloaded-Packages=true \
+		install -y --no-install-recommends --no-upgrade --no-download \
+		gcc-16 g++-16 >/dev/null || return 1
+	# apt creates root-owned lock/partial entries in the archives dir; hand the
+	# cache back to the runner so actions/cache can archive it.
+	sudo chown -R "$(id -u):$(id -g)" "$_gcc16_cache"
+	rm -rf "$_gcc16_cache/lock" "$_gcc16_cache/partial"
+	command -v gcc-16 >/dev/null 2>&1 && command -v g++-16 >/dev/null 2>&1
+}
+
+# setup_linux_toolchain — call after the script's apt install.
+# Prefers gcc-16 (newest in 26.04, vs the 15.x default). Links via the pinned
+# mold release; -static-libgcc keeps shipped .so's free of a libgcc_s runtime dep.
+setup_linux_toolchain() {
+	install_gcc16 || return 1
+	export CC=gcc-16 CXX=g++-16
 	install_pinned_mold
 	export LDFLAGS="${LDFLAGS:+$LDFLAGS }-fuse-ld=mold -static-libgcc"
 }
