@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -266,21 +267,62 @@ esac
                 env=self.env, capture_output=True, text=True)
             self.assertEqual(result.returncode, expected, result.stderr)
 
-    def test_linux_toolchain_falls_back_when_gcc16_is_unavailable(self):
+    def link_tools(self, *names):
+        tools = self.root / "tools"
+        tools.mkdir()
+        for name in names:
+            path = shutil.which(name)
+            if path is not None:
+                (tools / name).symlink_to(path)
+        return tools
+
+    def test_install_gcc16_uses_parallel_deb_cache(self):
+        digest = hashlib.md5(b"test").hexdigest()
         self.stub("sudo", '#!/bin/sh\nexec "$@"\n')
-        self.stub("timeout", '#!/bin/sh\nshift\nexec "$@"\n')
-        self.stub("apt-get", '#!/bin/sh\nexit 1\n')
+        self.stub("timeout", '''#!/bin/sh
+[ "$1" = -k ] && shift 2
+shift
+exec "$@"
+''')
+        self.stub("curl", '''#!/bin/sh
+out=
+while [ $# -gt 0 ]; do
+    case "$1" in
+    -o) out=$2; shift 2 ;;
+    -*) shift ;;
+    *) shift ;;
+    esac
+done
+printf test >"$out"
+''')
+        self.stub("apt-get", f'''#!/bin/sh
+for arg in "$@"; do
+    if [ "$arg" = --print-uris ]; then
+        printf "'https://example.invalid/gcc-16.deb' gcc-16.deb 4 MD5Sum:{digest}\\n"
+        printf "'https://example.invalid/g++-16.deb' g++-16.deb 4 MD5Sum:{digest}\\n"
+        exit 0
+    fi
+done
+for tool in gcc-16 g++-16; do
+    printf '#!/bin/sh\\nexit 0\\n' >"$TEST_ROOT/bin/$tool"
+    chmod +x "$TEST_ROOT/bin/$tool"
+done
+''')
+        tools = self.link_tools("awk", "chmod", "cp", "cut", "find", "grep",
+                                "md5", "md5sum", "mkdir", "mv", "rm", "sh", "tr",
+                                "wc", "xargs", "sha256sum", "shasum")
+        cache = self.root / "gcc16-cache"
         result = subprocess.run(
-            ["sh", "-ec",
-             '. "$1"; install_pinned_mold() { :; }; setup_linux_toolchain; '
-             'printf "CC=%s\\n" "${CC:-}"; printf "LDFLAGS=%s\\n" "$LDFLAGS"',
+            ["/bin/sh", "-ec", '. "$1"; install_gcc16',
              "sh", str(SCRIPTS / "lib.sh")],
-            env=dict(self.env, CC="", CXX="", LDFLAGS=""),
+            env=dict(self.env, PATH=f"{self.bin}:{tools}",
+                     GCC16_CACHE_DIR=str(cache)),
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("using the system compiler", result.stderr)
-        self.assertEqual(result.stdout,
-                         "CC=\nLDFLAGS=-fuse-ld=mold -static-libgcc\n")
+        self.assertEqual((cache / "gcc-16.deb").read_text(), "test")
+        self.assertEqual((cache / "g++-16.deb").read_text(), "test")
+        self.assertTrue((self.bin / "gcc-16").exists())
+        self.assertTrue((self.bin / "g++-16").exists())
 
 
 if __name__ == "__main__":
