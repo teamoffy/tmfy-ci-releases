@@ -279,6 +279,13 @@ esac
     def test_install_gcc16_uses_parallel_deb_cache(self):
         digest = hashlib.md5(b"test").hexdigest()
         self.stub("sudo", '#!/bin/sh\nexec "$@"\n')
+        self.stub("chown", '#!/bin/sh\nexit 0\n')
+        self.stub("id", '''#!/bin/sh
+case "$1" in
+-u) echo 1000 ;;
+-g) echo 1000 ;;
+esac
+''')
         self.stub("timeout", '''#!/bin/sh
 [ "$1" = -k ] && shift 2
 shift

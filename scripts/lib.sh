@@ -287,14 +287,14 @@ install_gcc16() {
 				while IFS= read -r _mirror; do
 					[ -n "$_mirror" ] || continue
 					curl -fsSL --retry 1 --retry-delay 1 --retry-all-errors \
-						--connect-timeout 15 --speed-limit 65536 --speed-time 15 \
+						--connect-timeout 15 --speed-limit 32768 --speed-time 15 \
 						-o "$tmp" "${_mirror%/}$_path" && return 0
 				done <"$GCC16_MIRRORS_FILE"
 				return 1
 				;;
 			*)
 				curl -fsSL --retry 1 --retry-delay 1 --retry-all-errors \
-					--connect-timeout 15 --speed-limit 65536 --speed-time 15 \
+					--connect-timeout 15 --speed-limit 32768 --speed-time 15 \
 					-o "$tmp" "$_url"
 				;;
 			esac
@@ -316,6 +316,10 @@ install_gcc16() {
 		-o APT::Keep-Downloaded-Packages=true \
 		install -y --no-install-recommends --no-upgrade --no-download \
 		gcc-16 g++-16 >/dev/null || return 1
+	# apt creates root-owned lock/partial entries in the archives dir; hand the
+	# cache back to the runner so actions/cache can archive it.
+	sudo chown -R "$(id -u):$(id -g)" "$_gcc16_cache"
+	rm -rf "$_gcc16_cache/lock" "$_gcc16_cache/partial"
 	command -v gcc-16 >/dev/null 2>&1 && command -v g++-16 >/dev/null 2>&1
 }
 
