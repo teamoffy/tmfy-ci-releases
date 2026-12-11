@@ -186,12 +186,17 @@ target, so bump them deliberately via a forced version.
   publishes no browser checksums, so the installer's validation is the
   upstream check. Linux legs must build on ubuntu-26.04 runners (the packed
   WebKit is distro-versioned). Takes `PW_BROWSERS_WORK`, `PW_BROWSERS_PLATFORM`.
-- `playwright-deps-repack.sh <playwright-version>` — run playwright's real
-  `install-deps chromium webkit` on the native ubuntu runner with apt's
-  download cache redirected, so the archive carries exactly the `.deb` closure
-  apt resolved (transitive deps included); consumers `dpkg -i` it with no apt
-  traffic. The platform token carries the distro (`ubuntu-26.04-x64`) because
-  the deb set only fits that release. Takes `PW_DEPS_WORK`, `PW_DEPS_PLATFORM`.
+- `playwright-deps-repack.sh <playwright-version>` — record playwright's
+  `install-deps chromium webkit` request with `--dry-run`, then re-resolve it
+  against an empty dpkg status so apt expands the full runtime closure
+  (including packages the runner already has) and picks one provider per
+  virtual dependency; download every non-base package at the resolved version;
+  consumers `dpkg -i` the result with no apt traffic. The base set
+  (essential/protected and priority required/important/standard) is left to
+  the same-release ubuntu image so the bundle never replaces core system
+  packages. The platform token carries the distro (`ubuntu-26.04-x64`)
+  because the deb set only fits that release. Takes `PW_DEPS_WORK`,
+  `PW_DEPS_PLATFORM`.
 - `<product>-build.sh <version>...` — build, smoke-test, and pack one product.
   The mirrors use `*-repack.sh` instead (`bun-repack.sh`, `openjdk-repack.sh`,
   `mysql-repack.sh`, `sqlite-vec-repack.sh`, `llama-embedding-repack.sh`,

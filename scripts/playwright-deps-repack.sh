@@ -1,8 +1,9 @@
 #!/bin/sh
-# Capture the apt package set `playwright install-deps chromium webkit`
-# installs on an ubuntu runner as a tar.zst of the downloaded .deb files.
-# Consumers on the same ubuntu release `dpkg -i` the bundle — no apt index or
-# archive traffic at all.
+# Capture the apt package closure `playwright install-deps chromium webkit`
+# resolves on an ubuntu runner as a tar.zst of .deb files. The closure is
+# resolved against an empty dpkg status, so it includes packages the builder
+# already has; every non-base dependency is pinned in the bundle, so consumers
+# on the same ubuntu release `dpkg -i` it — no apt index or archive traffic.
 #
 # usage: playwright-deps-repack.sh <playwright-version>
 # env:
@@ -41,29 +42,82 @@ platform="${PW_DEPS_PLATFORM:-ubuntu-${VERSION_ID}-${arch}}"
 ensure_cmds npm zstd
 
 rm -rf "$work"
-mkdir -p "$out" "$debs/partial"
+mkdir -p "$out" "$debs" "$work/bin"
 
-# Redirect apt's download cache into the work dir, then run the real installer:
-# the captured .deb set is exactly the package closure apt resolved for this
-# image, transitive deps included.
-printf 'Dir::Cache::archives "%s";\nAPT::Keep-Downloaded-Packages "true";\n' "$debs" |
-	sudo tee /etc/apt/apt.conf.d/99pw-deps-capture >/dev/null
-trap 'sudo rm -f /etc/apt/apt.conf.d/99pw-deps-capture' EXIT
-npx --yes "playwright@$version" install-deps chromium webkit
-sudo rm -f /etc/apt/apt.conf.d/99pw-deps-capture
-trap - EXIT
+# Resolve against the archive state at build time, not the image-baked lists.
+sudo apt-get -yqq update
 
-# apt keeps its lock file and a partial/ dir (owned by its download sandbox
-# user) in the archives dir; stage just the debs the install resolved.
+# Playwright's dry run performs `apt-get install -s` with the exact package
+# list without changing the system. A shim records that request; the real
+# apt-get still runs so missing-package reports behave normally.
+real_apt_get=$(command -v apt-get)
+cat >"$work/bin/apt-get" <<EOF
+#!/bin/sh
+if [ "\${1:-}" = install ]; then
+	shift
+	for arg in "\$@"; do
+		case "\$arg" in
+		-* | *[!a-z0-9+.:-]*) ;;
+		*) printf '%s\n' "\$arg" >>"$work/requested.txt" ;;
+		esac
+	done
+fi
+exec "$real_apt_get" "\$@"
+EOF
+chmod +x "$work/bin/apt-get"
+PATH="$work/bin:$PATH" npx --yes "playwright@$version" install-deps --dry-run chromium webkit >/dev/null || true
+[ -s "$work/requested.txt" ] || {
+	echo "playwright-deps-repack.sh: install-deps --dry-run resolved no packages" >&2
+	exit 1
+}
+sort -u -o "$work/requested.txt" "$work/requested.txt"
+
+# Resolve the request as if nothing were installed, so apt expands the full
+# runtime closure itself — including packages the builder already has — and
+# chooses one provider per virtual dependency and one alternative per group.
+# apt-cache depends cannot be used here: it lists every possible solution,
+# which over-covers with conflicting providers and unrelated packages.
+empty_status="$work/empty-status"
+: >"$empty_status"
+# shellcheck disable=SC2046
+apt_install_plan "$empty_status" $(cat "$work/requested.txt") >"$work/closure.txt"
+
+# Drop the distro base packages every same-release image carries. Downloading
+# the remainder covers dependencies the builder already had, so a consumer
+# image that drops them or carries newer versions still gets the complete,
+# version-pinned set.
+: >"$work/bundle.txt"
+while IFS= read -r package; do
+	apt_base_package "$package" || printf '%s\n' "$package" >>"$work/bundle.txt"
+done <"$work/closure.txt"
+[ -s "$work/bundle.txt" ] || {
+	echo "playwright-deps-repack.sh: dependency closure is empty" >&2
+	exit 1
+}
+
+# Fetch every closure package at its resolved candidate version. Download-only
+# apt installs would leave out packages already present on the builder; this is
+# the capture path that closes that gap.
+(
+	cd "$debs"
+	# shellcheck disable=SC2046
+	apt-get download $(cat "$work/bundle.txt")
+)
+
 stage="$work/stage"
 mkdir -p "$stage/debs"
 set -- "$debs"/*.deb
 [ -f "$1" ] || {
-	echo "playwright-deps-repack.sh: install-deps downloaded no debs" >&2
+	echo "playwright-deps-repack.sh: dependency closure downloaded no debs" >&2
+	exit 1
+}
+count=$#
+expected=$(awk 'END { print NR }' "$work/bundle.txt")
+[ "$count" -eq "$expected" ] || {
+	echo "playwright-deps-repack.sh: downloaded $count debs for $expected closure packages" >&2
 	exit 1
 }
 mv "$@" "$stage/debs/"
-count=$#
 
 asset="$out/playwright-deps-${version}-${platform}.tar.zst"
 sh "$script_dir/pack.sh" "$stage" "$asset" debs

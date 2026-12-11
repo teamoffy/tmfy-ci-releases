@@ -1018,10 +1018,10 @@ jobs:
           EOF
 
   # -------------------------------------------------------- playwright-deps
-  # The apt package set `playwright install-deps chromium webkit` resolves,
-  # captured as the downloaded .deb files on the matching ubuntu runners —
-  # consumers `dpkg -i` them with no apt traffic, so each leg must stay on the
-  # same ubuntu release its consumers run on.
+  # The full non-base apt closure `playwright install-deps chromium webkit`
+  # resolves, captured as .deb files on the matching ubuntu runners — consumers
+  # `dpkg -i` them with no apt traffic, so each leg must stay on the same
+  # ubuntu release its consumers run on.
   build-playwright-deps:
     needs: check
     if: needs.check.outputs.playwright_deps_build == 'true'
@@ -1040,7 +1040,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
-      - name: Capture Playwright dep debs
+      - name: Capture Playwright dep closure
         env:
           PW_DEPS_WORK: ${{ runner.temp }}/pw-deps-work
           PW_DEPS_PLATFORM: ${{ matrix.platform }}
@@ -1079,9 +1079,10 @@ jobs:
         run: |
           set -eu
           sh scripts/publish-release.sh "playwright-deps/v${VERSION}" "playwright-deps v${VERSION}" assets <<EOF
-          Playwright ${VERSION} Linux system dependencies — the apt package set \`playwright install-deps chromium webkit\` resolves, captured as the downloaded .deb files in a max-zstd (level 22) tar.zst.
+          Playwright ${VERSION} Linux system dependencies — the full non-base apt dependency closure of \`playwright install-deps chromium webkit\`, captured as .deb files in a max-zstd (level 22) tar.zst.
 
           - Upstream: https://github.com/microsoft/playwright/releases/tag/v${VERSION}; the package versions are whatever the ubuntu-26.04 apt archive served at build time.
+          - Closure: every non-base runtime dependency is bundled at its resolved version, including packages the builder image already had. Essential/protected and priority required/important/standard packages are left to the same-release ubuntu image so the bundle never replaces core system packages.
           - The bundle is distro- and arch-specific: an asset only matches the ubuntu release and architecture in its name (\`ubuntu-26.04-x64\` / \`ubuntu-26.04-arm64\`); package names and versions differ across ubuntu releases.
           - Layout: the archive root is \`debs/\` — extract, then \`sudo dpkg -i debs/*.deb\`. No apt index or archive traffic needed. Extraction needs zstd: \`tar --zstd -xf <asset>\`
           - Verify: \`sha256sum -c SHA256SUMS.txt\`

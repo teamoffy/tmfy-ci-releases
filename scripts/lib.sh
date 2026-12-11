@@ -207,3 +207,33 @@ verify_extract() {
 	mkdir -p "$2"
 	tar --zstd -xf "$1" -C "$2"
 }
+
+# apt_install_plan <empty-status-file> <package>... — print the packages apt
+# would install for the request against an empty dpkg status. With nothing
+# installed apt resolves the full closure, including packages the host already
+# has, and picks one provider per virtual dependency and one alternative per
+# or-group — apt-cache depends instead lists every possible solution.
+apt_install_plan() {
+	_apt_status=$1
+	shift
+	apt-get -s -o Dir::State::status="$_apt_status" \
+		install -y --no-install-recommends "$@" |
+		awk '/^Inst / { print $2 }' |
+		LC_ALL=C sort -u
+}
+
+# apt_base_package <package> — true when the package belongs to the distro
+# base system: essential/protected or priority required/important/standard.
+# Every same-release ubuntu image carries these, so captured closures omit them
+# instead of shipping downgrades of core system packages.
+apt_base_package() {
+	_apt_base_raw=$(apt-cache show "$1" 2>/dev/null) || return 1
+	printf '%s\n' "$_apt_base_raw" | awk '
+		/^Package:/ { stanzas++; if (stanzas > 1) exit }
+		/^Essential: yes$/ || /^Protected: yes$/ || /^Priority: (required|important|standard)$/ {
+			base = 1
+			exit
+		}
+		END { exit base ? 0 : 1 }
+	'
+}
