@@ -298,8 +298,8 @@ printf test >"$out"
         self.stub("apt-get", f'''#!/bin/sh
 for arg in "$@"; do
     if [ "$arg" = --print-uris ]; then
-        printf "'https://example.invalid/gcc-16.deb' gcc-16.deb 4 MD5Sum:{digest}\\n"
-        printf "'https://example.invalid/g++-16.deb' g++-16.deb 4 MD5Sum:{digest}\\n"
+        printf "'mirror+file:/etc/apt/apt-mirrors.txt/pool/gcc-16.deb' gcc-16.deb 4 MD5Sum:{digest}\\n"
+        printf "'mirror+file:/etc/apt/apt-mirrors.txt/pool/g++-16.deb' g++-16.deb 4 MD5Sum:{digest}\\n"
         exit 0
     fi
 done
@@ -308,6 +308,8 @@ for tool in gcc-16 g++-16; do
     chmod +x "$TEST_ROOT/bin/$tool"
 done
 ''')
+        mirror_list = self.root / "apt-mirrors.txt"
+        mirror_list.write_text("https://example.invalid/ubuntu/\n")
         tools = self.link_tools("awk", "chmod", "cp", "cut", "find", "grep",
                                 "md5", "md5sum", "mkdir", "mv", "rm", "sh", "tr",
                                 "wc", "xargs", "sha256sum", "shasum")
@@ -316,7 +318,8 @@ done
             ["/bin/sh", "-ec", '. "$1"; install_gcc16',
              "sh", str(SCRIPTS / "lib.sh")],
             env=dict(self.env, PATH=f"{self.bin}:{tools}",
-                     GCC16_CACHE_DIR=str(cache)),
+                     GCC16_CACHE_DIR=str(cache),
+                     GCC16_MIRROR_LIST=str(mirror_list)),
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((cache / "gcc-16.deb").read_text(), "test")

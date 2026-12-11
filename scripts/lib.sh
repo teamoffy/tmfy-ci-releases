@@ -221,7 +221,19 @@ install_gcc16() {
 	done
 	rm -f "$_gcc16_cache"/*.part
 
+	# apt's print-uris keeps the runner's mirror+file indirection. Expand it
+	# against the mirror list so curl can try the next mirror when one is slow.
+	_gcc16_mirror_list="${GCC16_MIRROR_LIST:-/etc/apt/apt-mirrors.txt}"
+	_gcc16_mirrors="$_gcc16_cache/mirrors.txt"
+	: >"$_gcc16_mirrors"
+	if [ -r "$_gcc16_mirror_list" ]; then
+		awk 'NF && $1 !~ /^#/ { print $1 }' "$_gcc16_mirror_list" >"$_gcc16_mirrors"
+	fi
+	[ -s "$_gcc16_mirrors" ] ||
+		printf '%s\n' "https://archive.ubuntu.com/ubuntu/" >"$_gcc16_mirrors"
+
 	export GCC16_CACHE_DIR="$_gcc16_cache"
+	export GCC16_MIRRORS_FILE="$_gcc16_mirrors"
 	# The single-quoted script below is expanded by the inner sh, not this one.
 	# shellcheck disable=SC2016
 	if ! timeout -k 30 "${GCC16_DOWNLOAD_TIMEOUT:-900}" \
@@ -257,19 +269,37 @@ install_gcc16() {
 			{ [ -z "$hash" ] || [ "$(hash_file "$dest")" = "$hash" ]; }; then
 			exit 0
 		fi
-		tmp=$dest.part
-		rm -f "$tmp"
 		case "$url" in
 		file:*)
-			src=${url#file:}
-			[ "$src" = "$dest" ] && exit 0
-			cp "$src" "$tmp"
-			;;
-		*)
-			curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 \
-				--speed-limit 25600 --speed-time 60 -o "$tmp" "$url" || exit 1
+			[ "${url#file:}" = "$dest" ] && exit 0
 			;;
 		esac
+		tmp=$dest.part
+		fetch_deb() {
+			_url=$1
+			rm -f "$tmp"
+			case "$_url" in
+			file:*)
+				cp "${_url#file:}" "$tmp"
+				;;
+			mirror+file:*apt-mirrors.txt*)
+				_path=${_url#*apt-mirrors.txt}
+				while IFS= read -r _mirror; do
+					[ -n "$_mirror" ] || continue
+					curl -fsSL --retry 1 --retry-delay 1 --retry-all-errors \
+						--connect-timeout 15 --speed-limit 65536 --speed-time 15 \
+						-o "$tmp" "${_mirror%/}$_path" && return 0
+				done <"$GCC16_MIRRORS_FILE"
+				return 1
+				;;
+			*)
+				curl -fsSL --retry 1 --retry-delay 1 --retry-all-errors \
+					--connect-timeout 15 --speed-limit 65536 --speed-time 15 \
+					-o "$tmp" "$_url"
+				;;
+			esac
+		}
+		fetch_deb "$url" || exit 1
 		if [ -n "$hash" ] && [ "$(hash_file "$tmp")" != "$hash" ]; then
 			rm -f "$tmp"
 			exit 1
