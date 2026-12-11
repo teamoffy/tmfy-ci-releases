@@ -227,6 +227,45 @@ printf 'kernel/base.ko:\\nextra/zfs/zfs.ko: kernel/base.ko\\n' >"$d/modules.dep"
         self.assertEqual((extension / "modules.builtin").read_text(), "builtin-preserved\n")
         self.assertFalse((extension / "kernel").exists(), "base modules must not be repackaged")
 
+    def test_playwright_deps_plan_excludes_base_packages(self):
+        self.stub("apt-get", '''#!/bin/sh
+set -eu
+[ "$1" = -s ]
+[ "$2" = -o ]
+case "$3" in Dir::State::status=*) ;; *) exit 2 ;; esac
+[ "$4" = install ]
+cat <<'EOF'
+NOTE: This is only a simulation!
+Inst playwright-lib (1.0 ubuntu [amd64])
+Inst libfoo1 (1.0 ubuntu [amd64])
+Inst libbar2 (1.0 ubuntu [amd64])
+Inst libc6 [2.0] (2.1 ubuntu [amd64])
+Conf libfoo1 (1.0 ubuntu [amd64])
+EOF
+''')
+        self.stub("apt-cache", '''#!/bin/sh
+set -eu
+[ "$1" = show ]
+case "$2" in
+libc6) printf 'Package: %s\\nEssential: yes\\nPriority: required\\n' "$2" ;;
+libprovider1) printf 'Package: %s\\nPriority: standard\\n' "$2" ;;
+*) printf 'Package: %s\\nPriority: optional\\n' "$2" ;;
+esac
+''')
+        result = subprocess.run(
+            ["sh", "-ec", '. "$1"; apt_install_plan /dev/null playwright-lib',
+             "sh", str(SCRIPTS / "lib.sh")],
+            env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split(),
+                         ["libbar2", "libc6", "libfoo1", "playwright-lib"])
+        for package, expected in (("libc6", 0), ("libprovider1", 0), ("libfoo1", 1)):
+            result = subprocess.run(
+                ["sh", "-ec", '. "$1"; apt_base_package "$2"',
+                 "sh", str(SCRIPTS / "lib.sh"), package],
+                env=self.env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, expected, result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
