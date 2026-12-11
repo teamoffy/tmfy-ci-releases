@@ -222,6 +222,8 @@ install_gcc16() {
 	rm -f "$_gcc16_cache"/*.part
 
 	export GCC16_CACHE_DIR="$_gcc16_cache"
+	# The single-quoted script below is expanded by the inner sh, not this one.
+	# shellcheck disable=SC2016
 	if ! timeout -k 30 "${GCC16_DOWNLOAD_TIMEOUT:-900}" \
 		xargs -P "${GCC16_PARALLEL:-8}" -n 4 sh -c '
 		url=$1 file=$2 size=$3 hash=$4
