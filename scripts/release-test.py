@@ -266,6 +266,22 @@ esac
                 env=self.env, capture_output=True, text=True)
             self.assertEqual(result.returncode, expected, result.stderr)
 
+    def test_linux_toolchain_falls_back_when_gcc16_is_unavailable(self):
+        self.stub("sudo", '#!/bin/sh\nexec "$@"\n')
+        self.stub("timeout", '#!/bin/sh\nshift\nexec "$@"\n')
+        self.stub("apt-get", '#!/bin/sh\nexit 1\n')
+        result = subprocess.run(
+            ["sh", "-ec",
+             '. "$1"; install_pinned_mold() { :; }; setup_linux_toolchain; '
+             'printf "CC=%s\\n" "${CC:-}"; printf "LDFLAGS=%s\\n" "$LDFLAGS"',
+             "sh", str(SCRIPTS / "lib.sh")],
+            env=dict(self.env, CC="", CXX="", LDFLAGS=""),
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("using the system compiler", result.stderr)
+        self.assertEqual(result.stdout,
+                         "CC=\nLDFLAGS=-fuse-ld=mold -static-libgcc\n")
+
 
 if __name__ == "__main__":
     unittest.main()

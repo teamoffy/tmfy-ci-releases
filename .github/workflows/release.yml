@@ -447,7 +447,10 @@ jobs:
     needs: check
     if: needs.check.outputs.postgres_build == 'true'
     runs-on: ${{ matrix.runs-on }}
-    timeout-minutes: 45
+    # Apt mirror throughput varies a lot between runners; keep headroom so a
+    # slow-but-working mirror does not fail the build. The optional gcc-16
+    # fetch is separately bounded in setup_linux_toolchain.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:

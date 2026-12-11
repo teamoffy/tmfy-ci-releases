@@ -29,8 +29,10 @@ rm -rf "$work"
 mkdir -p "$prefix" "$out" "$work/src/postgresql" "$work/src/timescaledb" "$work/src/pgvector"
 
 # ---------------------------------------------------------------- dependencies
-sudo apt-get update
-sudo apt-get install -y --no-install-recommends \
+# --no-upgrade avoids re-downloading newer builds of packages the runner image
+# already has; on a degraded mirror those upgrades can dominate the job.
+sudo apt-get -o Acquire::Retries=3 update
+sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends --no-upgrade \
 	bison build-essential cmake flex libicu-dev libreadline-dev libssl-dev \
 	pkg-config zlib1g-dev zstd
 setup_linux_toolchain

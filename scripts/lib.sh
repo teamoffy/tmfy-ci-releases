@@ -194,7 +194,20 @@ install_pinned_mold() {
 # system compiler. Links via the pinned mold release; -static-libgcc keeps
 # shipped .so's free of a libgcc_s runtime dep.
 setup_linux_toolchain() {
-	if sudo apt-get install -y --no-install-recommends gcc-16 g++-16 >/dev/null 2>&1; then
+	if ! command -v gcc-16 >/dev/null 2>&1 || ! command -v g++-16 >/dev/null 2>&1; then
+		# The optional toolchain is ~270 MB; a degraded mirror must not eat the
+		# build's whole timeout. Bound the download and fall back to the image
+		# compiler if it does not complete in time.
+		if timeout 300 sudo apt-get install -y --download-only --no-install-recommends \
+			--no-upgrade gcc-16 g++-16 >/dev/null 2>&1 &&
+			sudo apt-get install -y --no-install-recommends --no-upgrade \
+				gcc-16 g++-16 >/dev/null 2>&1; then
+			:
+		else
+			echo "setup_linux_toolchain: gcc-16 unavailable; using the system compiler" >&2
+		fi
+	fi
+	if command -v gcc-16 >/dev/null 2>&1 && command -v g++-16 >/dev/null 2>&1; then
 		export CC=gcc-16 CXX=g++-16
 	fi
 	install_pinned_mold
