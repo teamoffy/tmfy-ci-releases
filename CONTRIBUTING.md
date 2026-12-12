@@ -3,7 +3,8 @@
 ## Pipeline
 
 One workflow ([`release.yml`](.github/workflows/release.yml)), one run every
-2nd day (06:17 UTC):
+2nd day (06:17 UTC). Publishing is main-only: the `check` job is gated on
+`refs/heads/main`, so a dispatch on any other ref runs no jobs.
 
 1. **check** — resolves every product's target version from upstream (GitHub
    releases where they exist, git tags or index listings where they don't, the
@@ -44,9 +45,12 @@ One workflow ([`release.yml`](.github/workflows/release.yml)), one run every
 
 ## Force-rebuilding a version
 
-Dispatch `release.yml` with `product` set — that product always rebuilds and
-replaces its release assets and notes in place, while the rest get their normal
-scheduled check.
+Dispatch `release.yml` from `main` with `product` set — that product always
+rebuilds and replaces its release assets and notes in place. By default only
+that product builds (`force_only=true`); set `force_only=false` when the forced
+release depends on another product also being rebuilt in the same run, such as
+`stacks` with new k3s or OCI releases. Dispatches from other branches run no
+jobs and publish nothing.
 `version` is optional (upstream latest if empty); multi-component products
 take slash-joined versions: postgres `18.6/2.29.2/0.8.6/1.1.1`, valkey
 `9.1.2/1.0.1`, libgit2 `1.9.7/1.11.1`, flatcar-zfs-sysext `4593.2.5/2.4.4`.
@@ -84,8 +88,10 @@ target, so bump them deliberately via a forced version.
 
 ## Scripts
 
-- `check.sh` — version resolution for all products. Reads `FORCE_PRODUCT` /
-  `FORCE_VERSION` and writes versions and build decisions to `GITHUB_OUTPUT`.
+- `check.sh` — version resolution for all products. Reads `FORCE_ONLY` /
+  `FORCE_PRODUCT` / `FORCE_VERSION` and writes versions and build decisions to
+  `GITHUB_OUTPUT`. With `FORCE_ONLY=true`, only the forced product's build flag
+  stays true.
   Products that fan out into build matrices (`oci-*`, `k3s`, `k3s-system`,
   `chrome-for-testing`, ci-tools, and `pulumi-plugins.txt`) use JSON matrices;
   `k3s-system` additionally emits a `(version, image)` cell matrix for its

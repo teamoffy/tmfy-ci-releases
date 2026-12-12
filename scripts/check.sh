@@ -2,8 +2,10 @@
 # Resolve the target version and build decision for every product.
 # Emits <product>_version/_build outputs plus component versions for the
 # multi-component products. A forced product always rebuilds; others
-# build only when the tag doesn't exist yet.
+# build only when the tag doesn't exist yet. FORCE_ONLY=true suppresses those
+# other builds so a forced run touches only the selected product.
 # env:
+#   FORCE_ONLY      true = only the forced product may build
 #   FORCE_PRODUCT   optional product to force-rebuild (validated)
 #   FORCE_VERSION   optional version for the forced product; latest if empty.
 #                   postgres: pg/ts/vec/vchord  e.g. 18.6/2.29.2/0.8.6/1.1.1
@@ -34,6 +36,7 @@ repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
 out="${GITHUB_OUTPUT:?GITHUB_OUTPUT must be set}"
 force_product="${FORCE_PRODUCT:-}"
 force_version="${FORCE_VERSION:-}"
+force_only="${FORCE_ONLY:-false}"
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
@@ -344,6 +347,22 @@ force_or() { # <product> <upstream-latest>  -> the version to build
 	else
 		printf '%s\n' "$2"
 	fi
+}
+
+forced_build_key() { # <force-product> -> the GITHUB_OUTPUT key that gates its build
+	case "$1" in
+	oci-mirror | oci-*) printf '%s\n' oci_build ;;
+	ci-tools) printf '%s\n' tools_build ;;
+	pulumi-plugins | pulumi-plugin-*) printf '%s\n' pulumi_plugins_build ;;
+	stacks) printf '%s\n' stacks_build ;;
+	*)
+		if manifest_names "$script_dir/ci-tools.txt" | grep -qxF "$1"; then
+			printf '%s\n' tools_build
+		else
+			printf '%s_build\n' "$(printf '%s' "$1" | tr '-' '_')"
+		fi
+		;;
+	esac
 }
 
 # Emit {"version":...} matrix cells on stdout for every candidate whose
@@ -729,6 +748,9 @@ case " $cft_candidates " in
 *" $cft_forced_v "*) ;;
 *) [ -n "$cft_forced_v" ] && cft_candidates="$cft_candidates $cft_forced_v" ;;
 esac
+if [ "$force_only" = true ] && [ -n "$cft_forced_v" ]; then
+	cft_candidates=$cft_forced_v
+fi
 cft_matrix=
 cft_versions_matrix=
 cft_build=false
@@ -1122,6 +1144,9 @@ echo "stacks: ${stacks_tag:-no resolved cloud sets} build=$stacks_build"
 printf 'stacks_build=%s\nstacks_tag=%s\nstacks_file=%s\n' \
 	"$stacks_build" "$stacks_tag" "$stacks_out" >>"$out"
 
+if [ "$force_only" = true ] && [ -n "$k3s_forced_v" ]; then
+	k3s_candidates=$k3s_forced_v
+fi
 # shellcheck disable=SC2086 # $k3s_candidates is a word list, split intended
 k3s_matrix=$(ver_matrix k3s "$k3s_forced_v" $k3s_candidates)
 k3s_build=false
@@ -1137,6 +1162,9 @@ k3s_system_matrix=
 k3s_system_images_matrix=
 k3s_system_build=false
 k3s_images_work=$(mktemp -d "${TMPDIR:-/tmp}/k3s-images.XXXXXX")
+if [ "$force_only" = true ] && [ -n "$k3s_system_forced_v" ]; then
+	k3s_system_candidates=$k3s_system_forced_v
+fi
 # shellcheck disable=SC2086 # $k3s_system_candidates is a word list, split intended
 for ks_v in $k3s_system_candidates; do
 	if [ "$ks_v" != "$k3s_system_forced_v" ] &&
@@ -1267,6 +1295,13 @@ oci_matched_force=false
 # Resolution probes the registry for every row, so skopeo is needed before
 # the loop (the stacks section only ensures it when stacks.txt has rows).
 ensure_cmds skopeo
+# A strict forced OCI run must not inherit cells seeded by the stacks loop.
+if [ "$force_only" = true ] &&
+	{ [ -n "$force_oci_name" ] || [ "$force_product" = oci-mirror ]; }; then
+	oci_cell_keys=
+	oci_matrix=
+	oci_build=false
+fi
 while read -r oci_name oci_repo oci_src oci_sed oci_rule oci_scope || [ -n "$oci_name" ]; do
 	case "$oci_name" in '' | '#'*) continue ;; esac
 	case " $oci_names " in
@@ -1279,6 +1314,9 @@ while read -r oci_name oci_repo oci_src oci_sed oci_rule oci_scope || [ -n "$oci
 		echo "check.sh: bad oci-images.txt line: '$oci_name $oci_repo $oci_src $oci_sed $oci_rule $oci_scope'" >&2
 		exit 1
 	}
+	if [ "$force_only" = true ] && [ -n "$force_oci_name" ] && [ "$oci_name" != "$force_oci_name" ]; then
+		continue
+	fi
 	forced=false
 	if [ "$oci_name" = "$force_oci_name" ]; then
 		forced=true
@@ -1353,6 +1391,9 @@ while read -r tool_name tool_repo tool_u64 tool_ua64 tool_mode || [ -n "$tool_na
 		echo "check.sh: bad ci-tools.txt line: '$tool_name $tool_repo $tool_u64 $tool_ua64 $tool_mode'" >&2
 		exit 1
 	}
+	if [ "$force_only" = true ] && [ -n "$force_tool" ] && [ "$tool_name" != "$force_tool" ]; then
+		continue
+	fi
 	forced=false
 	tool_tag=
 	if [ -n "$force_tool" ] && [ "$tool_name" = "$force_tool" ]; then
@@ -1405,6 +1446,9 @@ while read -r pp_name pp_repo || [ -n "$pp_name" ]; do
 		echo "check.sh: bad pulumi-plugins.txt line: '$pp_name $pp_repo'" >&2
 		exit 1
 	}
+	if [ "$force_only" = true ] && [ -n "$force_pulumi_plugin" ] && [ "$pp_name" != "$force_pulumi_plugin" ]; then
+		continue
+	fi
 	forced=false
 	pp_ver=
 	if [ "$pp_name" = "$force_pulumi_plugin" ]; then
@@ -1450,3 +1494,24 @@ printf 'pulumi_plugins_build=%s\npulumi_plugins_matrix={"include":[%s]}\n' \
 	"$pulumi_plugins_build" "$pulumi_plugins_matrix" >>"$out"
 printf 'pulumi_plugins_images_matrix={"include":[%s]}\n' \
 	"$pulumi_plugins_images_matrix" >>"$out"
+
+# A forced dispatch is strict by default: keep the selected product's build
+# flag and turn every other one off, leaving their pending updates to the
+# schedule. Matrices are still emitted but no workflow job consumes them.
+case "$force_only" in
+true | TRUE | 1) ;;
+*) exit 0 ;;
+esac
+[ -n "$force_product" ] || exit 0
+forced_build=$(forced_build_key "$force_product")
+filtered="$out.forced"
+awk -v keep="$forced_build" '
+	/^[a-z0-9_]+_build=/ {
+		key = $0
+		sub(/=.*/, "", key)
+		if (key != keep) { print key "=false"; next }
+	}
+	{ print }
+' "$out" >"$filtered"
+cat "$filtered" >"$out"
+rm -f "$filtered"

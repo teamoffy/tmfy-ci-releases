@@ -17,10 +17,19 @@ on:
           playwright-browsers, playwright-deps, chrome-for-testing,
           oci-mirror (or oci-<name>), k3s, k3s-system, flatcar,
           flatcar-zfs-sysext, ci-tools (or a tool name from ci-tools.txt),
-          pulumi-plugins (or pulumi-plugin-<name>), stacks. Empty = check every
-          product for upstream updates.
+          pulumi-plugins (or pulumi-plugin-<name>), stacks. Empty = no forced
+          product; every product is checked and anything missing is built.
         required: false
         type: string
+      force_only:
+        description: >-
+          When true (default), only the forced product builds; pending updates
+          for other products wait for the scheduled run. Set false when a
+          forced release depends on another product also being rebuilt in the
+          same run (for example stacks with new k3s or OCI releases).
+        required: false
+        type: boolean
+        default: true
       version:
         description: >-
           Version for the forced product (upstream latest if empty).
@@ -59,7 +68,11 @@ defaults:
     shell: sh
 
 jobs:
+  # Only main may publish. workflow_dispatch accepts any branch, but this gate
+  # keeps branch runs from executing build or release jobs with repository
+  # write access; downstream jobs all need this one.
   check:
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     outputs:
@@ -142,6 +155,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FORCE_PRODUCT: ${{ inputs.product }}
           FORCE_VERSION: ${{ inputs.version }}
+          FORCE_ONLY: ${{ inputs.force_only }}
         run: sh scripts/check.sh
       - name: Upload resolved stacks
         if: steps.resolve.outputs.stacks_build == 'true'
@@ -2139,7 +2153,7 @@ jobs:
         release-oci-mirror,
         release-stacks,
       ]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     permissions:

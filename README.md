@@ -6,9 +6,13 @@ checks each product's upstream for a new version, and builds, smoke-tests, and
 publishes anything not yet released here. Scheduled runs only pick up releases
 at least
 12 hours old — a pulled or compromised upstream release usually disappears
-inside that window — while `workflow_dispatch` runs bypass it. Product jobs
-run in parallel, and a failed target does not cancel the other targets in its
-matrix. The newest 45 releases per product are kept.
+inside that window — while `workflow_dispatch` runs bypass it. Only `main` may
+publish; a dispatch on any other branch runs no jobs. A dispatched `product`
+builds only that product by default
+(`force_only=true`); set `force_only=false` when a forced release needs
+another product rebuilt in the same run. Product jobs run in parallel, and a
+failed target does not cancel the other targets in its matrix. The newest 45
+releases per product are kept.
 
 ## Products
 
