@@ -176,6 +176,14 @@ latest_gh() {
 	done | sort -Vr | head -1 | sed "$2"
 }
 
+# latest_npm <encoded-package> — npm's current "latest" version. Some products
+# publish binaries only to npm, so the registry is their upstream version source.
+latest_npm() {
+	_ln_meta=$(curl -fsSL "https://registry.npmjs.org/$1/latest") || return 1
+	printf '%s\n' "$_ln_meta" |
+		python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])'
+}
+
 # to_epoch <date> — GNU date -d first, then BSD date -j for the two upstream
 # formats: HTTP Last-Modified and the Apache index's DD-Mon-YYYY.
 to_epoch() {
@@ -664,8 +672,9 @@ fi
 decide sqlite "$sqlite_version"
 
 # ---------------------------------------------------------------- sqlite-vec
-# Upstream publishes loadable-extension tarballs; the repack only mirrors them.
-decide sqlite-vec "$(force_or sqlite-vec "$(latest_gh asg017/sqlite-vec 's/^v//')")"
+# The PhotoStructure fork publishes the loadable extension only to npm; the
+# repack mirrors its versioned tarball.
+decide sqlite-vec "$(force_or sqlite-vec "$(latest_npm @photostructure%2Fsqlite-vec)")"
 
 # -------------------------------------------------------- playwright-browsers
 # Repack of the browser builds playwright's own installer downloads. Tracks

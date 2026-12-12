@@ -30,7 +30,7 @@ targets, and other Linux architectures are outside this mirror's scope.
 | typesense | [typesense](https://github.com/typesense/typesense) | linux-x64, linux-arm64 | `/opt/typesense` |
 | zstd | [facebook/zstd](https://github.com/facebook/zstd) | linux-x64, linux-arm64, darwin-arm64 | `/opt/zstd` |
 | libgit2 | [libgit2](https://github.com/libgit2/libgit2) + [libssh2](https://github.com/libssh2/libssh2) | linux-x64, linux-arm64 | `/opt/libgit2` |
-| sqlite-vec | [asg017/sqlite-vec](https://github.com/asg017/sqlite-vec) | linux-x64, linux-arm64, darwin-arm64 | `/opt/sqlite-vec` |
+| sqlite-vec | [photostructure/sqlite-vec](https://github.com/photostructure/sqlite-vec) (npm) | linux-x64, linux-arm64, darwin-arm64 | `/opt/sqlite-vec` |
 | sqlite | [SQLite](https://sqlite.org/) stable release tags | linux-x64, linux-arm64, darwin-arm64 | `/opt/sqlite` |
 | playwright-browsers | [microsoft/playwright](https://github.com/microsoft/playwright) browser builds (Chromium headless shell, WebKit, FFmpeg) | linux-x64, linux-arm64 (ubuntu-26.04 WebKit), darwin-arm64 | `ms-playwright/` cache tree |
 | playwright-deps | [microsoft/playwright](https://github.com/microsoft/playwright) — the full non-base apt dependency closure `install-deps` resolves | ubuntu-26.04-x64, ubuntu-26.04-arm64 | extracted `debs/` for `dpkg -i` |
@@ -285,10 +285,10 @@ Product notes:
   version are smoke-tested before packing and after extraction. Prepend
   `/opt/sqlite/bin` to `PATH` and select `/opt/sqlite/lib/libsqlite3.so`
   (`libsqlite3.dylib` on macOS) explicitly; system library files stay untouched.
-- **sqlite-vec**: repack of upstream's loadable `vec0` extension at
-  `opt/sqlite-vec/lib/vec0.so` (`vec0.dylib` on macOS). Verified against
-  upstream `checksums.txt` and smoke-tested by loading the extension
-  (`vec_version()`); consumers load it by absolute path, e.g.
+- **sqlite-vec**: repack of PhotoStructure's loadable `vec0` extension at
+  `opt/sqlite-vec/lib/vec0.so` (`vec0.dylib` on macOS). Verified against the
+  versioned npm tarball's `dist.integrity` (SRI) and smoke-tested by loading
+  the extension (`vec_version()`); consumers load it by absolute path, e.g.
   `sqlite3_load_extension` or a `*_SQLITE_VEC_EXTENSION`-style env var.
 - **chrome-for-testing**: repack of upstream's CfT `chrome` zip, rooted at
   `chrome-for-testing/<version>/<upstream-platform>/` (upstream tokens:

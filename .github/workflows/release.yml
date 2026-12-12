@@ -1295,9 +1295,9 @@ jobs:
           EOF
 
   # ------------------------------------------------------------- sqlite-vec
-  # Upstream ships the loadable vec0 extension; the repack only verifies and
-  # re-archives it. Each platform uses a native runner so the smoke test loads
-  # the packaged extension.
+  # The PhotoStructure fork ships the loadable vec0 extension only in its npm
+  # tarball; the repack verifies the npm SRI and re-archives the payload. Each
+  # platform uses a native runner so the smoke test loads the packaged extension.
   build-sqlite-vec:
     needs: check
     if: needs.check.outputs.sqlite_vec_build == 'true'
@@ -1357,15 +1357,16 @@ jobs:
         run: |
           set -eu
           sh scripts/publish-release.sh "sqlite-vec/v${VERSION}" "sqlite-vec v${VERSION}" assets <<EOF
-          sqlite-vec ${VERSION} mirrored from asg017/sqlite-vec as max-zstd (level 22) tar.zst.
+          sqlite-vec ${VERSION} mirrored from @photostructure/sqlite-vec via npm as max-zstd (level 22) tar.zst.
 
-          - Upstream: https://github.com/asg017/sqlite-vec/releases/tag/v${VERSION}
-          - Upstream checksums.txt was verified before repacking.
+          - Upstream: https://github.com/photostructure/sqlite-vec/releases/tag/v${VERSION}
+          - npm package: https://www.npmjs.com/package/@photostructure/sqlite-vec/v/${VERSION}
+          - The npm tarball's \`dist.integrity\` (SRI) was verified before repacking.
           - Smoke-tested: the extension loads in SQLite and \`vec_version()\` reports \`v${VERSION}\`.
-          - Targets: linux-x64 (upstream linux-x86_64), linux-arm64 (linux-aarch64), darwin-arm64 (macos-aarch64).
+          - Targets: linux-x64, linux-arm64, darwin-arm64.
           - Layout: the archive root is \`opt/sqlite-vec\` — extract at \`/\` to install into \`/opt/sqlite-vec\`; the loadable extension is \`opt/sqlite-vec/lib/vec0.so\` (\`vec0.dylib\` on macOS). Extraction needs zstd: \`tar --zstd -xf <asset>\`
           - Verify: \`sha256sum -c SHA256SUMS.txt\`
-          - License: MIT (upstream)
+          - License: MIT OR Apache-2.0 (upstream)
           EOF
 
   # ---------------------------------------------------------- llama-embedding
