@@ -26,7 +26,7 @@ targets, and other Linux architectures are outside this mirror's scope.
 | bun | [oven-sh/bun](https://github.com/oven-sh/bun) | linux-x64, linux-aarch64, darwin-x64, darwin-aarch64 | `bun-<platform>/` |
 | openjdk | [Eclipse Temurin (Adoptium)](https://adoptium.net/) GA builds via the v3 API | linux-x64, linux-arm64, darwin-arm64 | `home/` (the JDK home) |
 | zlib-ng | [zlib-ng/zlib-ng](https://github.com/zlib-ng/zlib-ng) | linux-x64, linux-arm64, darwin-arm64 | `/opt/zlib-ng` |
-| postgres | PostgreSQL 18.x + timescaledb + pgvector + VectorChord | linux-x64, linux-arm64 | `/opt/postgresql` |
+| postgres | PostgreSQL 18.x + timescaledb + pgvector + [PGSTY vchord](https://github.com/pgsty/vchord) | linux-x64, linux-arm64 | `/opt/postgresql` |
 | mysql | [MySQL](https://github.com/mysql/mysql-server) latest LTS "Linux - Generic" repack | linux-x64, linux-arm64 | `/opt/mysql` |
 | valkey | [valkey](https://github.com/valkey-io/valkey) + valkey-bloom | linux-x64, linux-arm64 | `/opt/valkey` |
 | clickhouse | [ClickHouse](https://github.com/ClickHouse/ClickHouse) LTS tags | linux-x64, linux-arm64 | `/opt/clickhouse` |
@@ -49,7 +49,8 @@ targets, and other Linux architectures are outside this mirror's scope.
 
 Version tracking:
 
-- **postgres** is a four-component combo (`<pg>-timescale<ts>-pgvector<vec>-vchord<vc>`);
+- **postgres** is a four-component combo (`<pg>-timescale<ts>-pgvector<vec>-vchord<vc>`),
+  with VectorChord tracked from [pgsty/vchord](https://github.com/pgsty/vchord);
   **valkey** is `<server>-bloom<bloom>`; **libgit2** is `<libgit2>-libssh2-<ssh2>`
   (the bundled SSH provider).
 - valkey and pgvector publish no binary GitHub releases, so their git tags are
@@ -254,7 +255,9 @@ Product notes:
   Cluster creation and setting
   `shared_preload_libraries=timescaledb,vchord,pg_stat_statements` are consumer-side.
   Run `CREATE EXTENSION pg_stat_statements` in each database that needs query
-  statistics.
+  statistics. VectorChord is PGSTY's AGPL-3.0-only community fork; its license is
+  at `opt/postgresql/share/licenses/vchord/LICENSE`, and the release notes name the
+  `pgsty/vchord` source tag.
 - **mysql**: repack of Oracle's "Linux - Generic" binaries for CI test lanes —
   `opt/mysql/bin/{mysqld,mysql,mysqladmin}`, `lib/`, `share/`; the runtime deps
   the ubuntu images lack (libaio, libnuma, ncurses) are bundled into

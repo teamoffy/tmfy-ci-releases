@@ -52,7 +52,7 @@ release depends on another product also being rebuilt in the same run, such as
 `stacks` with new k3s or OCI releases. Dispatches from other branches run no
 jobs and publish nothing.
 `version` is optional (upstream latest if empty); multi-component products
-take slash-joined versions: postgres `18.6/2.29.2/0.8.6/1.1.1`, valkey
+take slash-joined versions: postgres `18.7/2.32.3/1.0.0/1.5.0`, valkey
 `9.1.2/1.0.1`, libgit2 `1.9.7/1.11.1`, flatcar-zfs-sysext `4593.2.5/2.4.4`.
 openjdk resolves the newest GA feature release when `version` is empty;
 a supplied version is a JDK semver Adoptium publishes for all three
@@ -83,8 +83,11 @@ gh workflow run release.yml -f product=flatcar-zfs-sysext -f version=4593.2.5/2.
 gh workflow run release.yml -f product=kubectl -f version=v1.36.4
 ```
 
-PostgreSQL is pinned to 18.x — major bumps need a new VectorChord `.deb`
-target, so bump them deliberately via a forced version.
+PostgreSQL is pinned to 18.x — major bumps need a new VectorChord release
+archive target, so bump them deliberately via a forced version. The Teamoffy
+CI action currently pins `18.7-timescale2.32.3-pgvector1.0.0-vchord1.5.0`;
+rebuild that exact combo with `product=postgres` and
+`version=18.7/2.32.3/1.0.0/1.5.0` when upstream has moved.
 
 ## Scripts
 

@@ -8,7 +8,7 @@
 #   FORCE_ONLY      true = only the forced product may build
 #   FORCE_PRODUCT   optional product to force-rebuild (validated)
 #   FORCE_VERSION   optional version for the forced product; latest if empty.
-#                   postgres: pg/ts/vec/vchord  e.g. 18.6/2.29.2/0.8.6/1.1.1
+#                   postgres: pg/ts/vec/vchord  e.g. 18.7/2.32.3/1.0.0/1.5.0
 #                   valkey:   server/bloom     e.g. 9.1.2/1.0.1
 #                   libgit2:  libgit2/libssh2  e.g. 1.9.7/1.11.1
 #                   llama-embedding: vX.Y.Z     e.g. v0.5.0
@@ -573,7 +573,7 @@ fi
 decide zlib-ng "$(force_or zlib-ng "$(latest_gh zlib-ng/zlib-ng 's/^v//')")"
 
 # ------------------------------------------------------------------ postgres
-# PG majors past 18 need a new VectorChord .deb target; bump via forced version.
+# PG majors need a matching VectorChord release archive; bump via forced version.
 if [ "$force_product" = postgres ] && [ -n "$force_version" ]; then
 	slashes=$(printf '%s' "$force_version" | tr -cd '/' | wc -c | tr -d ' ')
 	if [ "$slashes" != 3 ]; then
@@ -600,7 +600,9 @@ else
 	# pgvector publishes tags but no GitHub releases.
 	vec=$(latest_tag pgvector/pgvector 'refs/tags/v*' \
 		'^v[0-9]+\.[0-9]+\.[0-9]+$' 's/^v//')
-	vchord=$(latest_gh tensorchord/VectorChord 's/^v//')
+	# PGSTY's fork ships newer PG-major zip builds than supervc-stack/VectorChord
+	# (the renamed TensorChord repo, still on 1.1.x).
+	vchord=$(latest_gh pgsty/vchord 's/^v//')
 fi
 [ -n "$pg" ] && [ -n "$ts" ] && [ -n "$vec" ] && [ -n "$vchord" ] || {
 	echo "check.sh: unresolved postgres component(s): pg='$pg' ts='$ts' vec='$vec' vchord='$vchord'" >&2
