@@ -30,8 +30,12 @@ class Releases(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.bin = self.root / "bin"
         self.bin.mkdir()
+        # Pin the release ref: CI checks out refs/pull/<n>/merge, which the
+        # main-only publish gate rejects. Keep GITHUB_SHA unset so tests also
+        # cover the local (no provenance pin) path.
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
-                        TEST_ROOT=str(self.root), GH_TOKEN="test", GITHUB_REPOSITORY="test/repo")
+                        TEST_ROOT=str(self.root), GH_TOKEN="test", GITHUB_REPOSITORY="test/repo",
+                        GITHUB_REF="refs/heads/main", GITHUB_SHA="")
         self.stub("gh", '''#!/usr/bin/env python3
 import json, os, pathlib, subprocess, sys
 r = pathlib.Path(os.environ["TEST_ROOT"])
@@ -152,6 +156,12 @@ shutil.copyfile(r / "downloads" / a[-1].rsplit("/", 1)[1], a[a.index("-o") + 1])
         result = self.publish(FAIL_UPLOAD="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any("--draft=false" in args for args in self.log()))
+
+    def test_publish_refuses_non_main_ci_refs(self):
+        result = self.publish(GITHUB_REF="refs/pull/42/merge")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("refusing to publish from refs/pull/42/merge", result.stderr)
+        self.assertFalse((self.root / "gh.log").exists())
 
     def test_provider_release_requires_all_targets(self):
         checker = module("verify-provider-assets")

@@ -2,11 +2,13 @@
 # Resolve the target version and build decision for every product.
 # Emits <product>_version/_build outputs plus component versions for the
 # multi-component products. A forced product always rebuilds; others
-# build only when the tag doesn't exist yet.
+# build only when the tag doesn't exist yet. FORCE_ONLY=true suppresses those
+# other builds so a forced run touches only the selected product.
 # env:
+#   FORCE_ONLY      true = only the forced product may build
 #   FORCE_PRODUCT   optional product to force-rebuild (validated)
 #   FORCE_VERSION   optional version for the forced product; latest if empty.
-#                   postgres: pg/ts/vec/vchord  e.g. 18.6/2.29.2/0.8.6/1.1.1
+#                   postgres: pg/ts/vec/vchord  e.g. 18.7/2.32.3/1.0.0/1.5.0
 #                   valkey:   server/bloom     e.g. 9.1.2/1.0.1
 #                   libgit2:  libgit2/libssh2  e.g. 1.9.7/1.11.1
 #                   llama-embedding: vX.Y.Z     e.g. v0.5.0
@@ -34,6 +36,7 @@ repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
 out="${GITHUB_OUTPUT:?GITHUB_OUTPUT must be set}"
 force_product="${FORCE_PRODUCT:-}"
 force_version="${FORCE_VERSION:-}"
+force_only="${FORCE_ONLY:-false}"
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
@@ -174,6 +177,14 @@ latest_gh() {
 		[ "$_le_pub" -le "$release_cutoff" ] || continue
 		printf '%s\n' "$_le_tag"
 	done | sort -Vr | head -1 | sed "$2"
+}
+
+# latest_npm <encoded-package> — npm's current "latest" version. Some products
+# publish binaries only to npm, so the registry is their upstream version source.
+latest_npm() {
+	_ln_meta=$(curl -fsSL "https://registry.npmjs.org/$1/latest") || return 1
+	printf '%s\n' "$_ln_meta" |
+		python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])'
 }
 
 # to_epoch <date> — GNU date -d first, then BSD date -j for the two upstream
@@ -336,6 +347,22 @@ force_or() { # <product> <upstream-latest>  -> the version to build
 	else
 		printf '%s\n' "$2"
 	fi
+}
+
+forced_build_key() { # <force-product> -> the GITHUB_OUTPUT key that gates its build
+	case "$1" in
+	oci-mirror | oci-*) printf '%s\n' oci_build ;;
+	ci-tools) printf '%s\n' tools_build ;;
+	pulumi-plugins | pulumi-plugin-*) printf '%s\n' pulumi_plugins_build ;;
+	stacks) printf '%s\n' stacks_build ;;
+	*)
+		if manifest_names "$script_dir/ci-tools.txt" | grep -qxF "$1"; then
+			printf '%s\n' tools_build
+		else
+			printf '%s_build\n' "$(printf '%s' "$1" | tr '-' '_')"
+		fi
+		;;
+	esac
 }
 
 # Emit {"version":...} matrix cells on stdout for every candidate whose
@@ -546,7 +573,7 @@ fi
 decide zlib-ng "$(force_or zlib-ng "$(latest_gh zlib-ng/zlib-ng 's/^v//')")"
 
 # ------------------------------------------------------------------ postgres
-# PG majors past 18 need a new VectorChord .deb target; bump via forced version.
+# PG majors need a matching VectorChord release archive; bump via forced version.
 if [ "$force_product" = postgres ] && [ -n "$force_version" ]; then
 	slashes=$(printf '%s' "$force_version" | tr -cd '/' | wc -c | tr -d ' ')
 	if [ "$slashes" != 3 ]; then
@@ -573,7 +600,9 @@ else
 	# pgvector publishes tags but no GitHub releases.
 	vec=$(latest_tag pgvector/pgvector 'refs/tags/v*' \
 		'^v[0-9]+\.[0-9]+\.[0-9]+$' 's/^v//')
-	vchord=$(latest_gh tensorchord/VectorChord 's/^v//')
+	# PGSTY's fork ships newer PG-major zip builds than supervc-stack/VectorChord
+	# (the renamed TensorChord repo, still on 1.1.x).
+	vchord=$(latest_gh pgsty/vchord 's/^v//')
 fi
 [ -n "$pg" ] && [ -n "$ts" ] && [ -n "$vec" ] && [ -n "$vchord" ] || {
 	echo "check.sh: unresolved postgres component(s): pg='$pg' ts='$ts' vec='$vec' vchord='$vchord'" >&2
@@ -664,8 +693,9 @@ fi
 decide sqlite "$sqlite_version"
 
 # ---------------------------------------------------------------- sqlite-vec
-# Upstream publishes loadable-extension tarballs; the repack only mirrors them.
-decide sqlite-vec "$(force_or sqlite-vec "$(latest_gh asg017/sqlite-vec 's/^v//')")"
+# The PhotoStructure fork publishes the loadable extension only to npm; the
+# repack mirrors its versioned tarball.
+decide sqlite-vec "$(force_or sqlite-vec "$(latest_npm @photostructure%2Fsqlite-vec)")"
 
 # -------------------------------------------------------- playwright-browsers
 # Repack of the browser builds playwright's own installer downloads. Tracks
@@ -720,6 +750,9 @@ case " $cft_candidates " in
 *" $cft_forced_v "*) ;;
 *) [ -n "$cft_forced_v" ] && cft_candidates="$cft_candidates $cft_forced_v" ;;
 esac
+if [ "$force_only" = true ] && [ -n "$cft_forced_v" ]; then
+	cft_candidates=$cft_forced_v
+fi
 cft_matrix=
 cft_versions_matrix=
 cft_build=false
@@ -1113,6 +1146,9 @@ echo "stacks: ${stacks_tag:-no resolved cloud sets} build=$stacks_build"
 printf 'stacks_build=%s\nstacks_tag=%s\nstacks_file=%s\n' \
 	"$stacks_build" "$stacks_tag" "$stacks_out" >>"$out"
 
+if [ "$force_only" = true ] && [ -n "$k3s_forced_v" ]; then
+	k3s_candidates=$k3s_forced_v
+fi
 # shellcheck disable=SC2086 # $k3s_candidates is a word list, split intended
 k3s_matrix=$(ver_matrix k3s "$k3s_forced_v" $k3s_candidates)
 k3s_build=false
@@ -1128,6 +1164,9 @@ k3s_system_matrix=
 k3s_system_images_matrix=
 k3s_system_build=false
 k3s_images_work=$(mktemp -d "${TMPDIR:-/tmp}/k3s-images.XXXXXX")
+if [ "$force_only" = true ] && [ -n "$k3s_system_forced_v" ]; then
+	k3s_system_candidates=$k3s_system_forced_v
+fi
 # shellcheck disable=SC2086 # $k3s_system_candidates is a word list, split intended
 for ks_v in $k3s_system_candidates; do
 	if [ "$ks_v" != "$k3s_system_forced_v" ] &&
@@ -1258,6 +1297,13 @@ oci_matched_force=false
 # Resolution probes the registry for every row, so skopeo is needed before
 # the loop (the stacks section only ensures it when stacks.txt has rows).
 ensure_cmds skopeo
+# A strict forced OCI run must not inherit cells seeded by the stacks loop.
+if [ "$force_only" = true ] &&
+	{ [ -n "$force_oci_name" ] || [ "$force_product" = oci-mirror ]; }; then
+	oci_cell_keys=
+	oci_matrix=
+	oci_build=false
+fi
 while read -r oci_name oci_repo oci_src oci_sed oci_rule oci_scope || [ -n "$oci_name" ]; do
 	case "$oci_name" in '' | '#'*) continue ;; esac
 	case " $oci_names " in
@@ -1270,6 +1316,9 @@ while read -r oci_name oci_repo oci_src oci_sed oci_rule oci_scope || [ -n "$oci
 		echo "check.sh: bad oci-images.txt line: '$oci_name $oci_repo $oci_src $oci_sed $oci_rule $oci_scope'" >&2
 		exit 1
 	}
+	if [ "$force_only" = true ] && [ -n "$force_oci_name" ] && [ "$oci_name" != "$force_oci_name" ]; then
+		continue
+	fi
 	forced=false
 	if [ "$oci_name" = "$force_oci_name" ]; then
 		forced=true
@@ -1344,6 +1393,9 @@ while read -r tool_name tool_repo tool_u64 tool_ua64 tool_mode || [ -n "$tool_na
 		echo "check.sh: bad ci-tools.txt line: '$tool_name $tool_repo $tool_u64 $tool_ua64 $tool_mode'" >&2
 		exit 1
 	}
+	if [ "$force_only" = true ] && [ -n "$force_tool" ] && [ "$tool_name" != "$force_tool" ]; then
+		continue
+	fi
 	forced=false
 	tool_tag=
 	if [ -n "$force_tool" ] && [ "$tool_name" = "$force_tool" ]; then
@@ -1396,6 +1448,9 @@ while read -r pp_name pp_repo || [ -n "$pp_name" ]; do
 		echo "check.sh: bad pulumi-plugins.txt line: '$pp_name $pp_repo'" >&2
 		exit 1
 	}
+	if [ "$force_only" = true ] && [ -n "$force_pulumi_plugin" ] && [ "$pp_name" != "$force_pulumi_plugin" ]; then
+		continue
+	fi
 	forced=false
 	pp_ver=
 	if [ "$pp_name" = "$force_pulumi_plugin" ]; then
@@ -1441,3 +1496,24 @@ printf 'pulumi_plugins_build=%s\npulumi_plugins_matrix={"include":[%s]}\n' \
 	"$pulumi_plugins_build" "$pulumi_plugins_matrix" >>"$out"
 printf 'pulumi_plugins_images_matrix={"include":[%s]}\n' \
 	"$pulumi_plugins_images_matrix" >>"$out"
+
+# A forced dispatch is strict by default: keep the selected product's build
+# flag and turn every other one off, leaving their pending updates to the
+# schedule. Matrices are still emitted but no workflow job consumes them.
+case "$force_only" in
+true | TRUE | 1) ;;
+*) exit 0 ;;
+esac
+[ -n "$force_product" ] || exit 0
+forced_build=$(forced_build_key "$force_product")
+filtered="$out.forced"
+awk -v keep="$forced_build" '
+	/^[a-z0-9_]+_build=/ {
+		key = $0
+		sub(/=.*/, "", key)
+		if (key != keep) { print key "=false"; next }
+	}
+	{ print }
+' "$out" >"$filtered"
+cat "$filtered" >"$out"
+rm -f "$filtered"

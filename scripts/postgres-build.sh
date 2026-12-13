@@ -2,13 +2,14 @@
 # Build PostgreSQL + timescaledb + pgvector + VectorChord into a tar.zst rooted
 # at opt/postgresql. Smoke test is a live throwaway cluster. Linux only.
 # usage: postgres-build.sh <pg-version> <timescale-version> <pgvector-version> <vchord-version|none>
-#   e.g. postgres-build.sh 18.6 2.29.2 0.8.6 1.1.1
+#   e.g. postgres-build.sh 18.7 2.32.3 1.0.0 1.5.0
 # env:
 #   POSTGRES_PLATFORM  asset platform suffix, e.g. linux-x64 (required)
 #   POSTGRES_WORK      work dir (default .postgres-work)
-#   Optional expected sha256 checks (skipped when unset):
+#   Optional expected sha256 checks:
 #     POSTGRES_UPSTREAM_SHA256, TIMESCALEDB_UPSTREAM_SHA256,
-#     PGVECTOR_UPSTREAM_SHA256, VCHORD_UPSTREAM_SHA256
+#     PGVECTOR_UPSTREAM_SHA256
+#   VCHORD_UPSTREAM_SHA256 overrides the release's .zip.sha256 sidecar.
 set -eu
 pg_version="${1:?usage: postgres-build.sh <pg> <timescale> <pgvector> <vchord|none>}"
 ts_version="${2:?usage: postgres-build.sh <pg> <timescale> <pgvector> <vchord|none>}"
@@ -34,7 +35,7 @@ mkdir -p "$prefix" "$out" "$work/src/postgresql" "$work/src/timescaledb" "$work/
 sudo apt-get -o Acquire::Retries=3 update
 sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends --no-upgrade \
 	bison build-essential cmake flex libicu-dev libreadline-dev libssl-dev \
-	pkg-config zlib1g-dev zstd
+	pkg-config unzip zlib1g-dev zstd
 setup_linux_toolchain
 
 UPSTREAM_SHA_LOG="$work/upstream-sha256s.txt"
@@ -72,21 +73,35 @@ make -s -C "$work/src/pgvector" -j "$(ncpu)" PG_CONFIG="$prefix/bin/pg_config" O
 make -s -C "$work/src/pgvector" install PG_CONFIG="$prefix/bin/pg_config" OPTFLAGS="$CPU_BASELINE_FLAGS"
 
 # -------------------------------------------------------------------- vchord
-# Prebuilt .deb keyed to the PG major. Pass `none` as the vchord arg to skip it.
+# PGSTY publishes prebuilt .zip archives keyed to the PG major. Pass `none` as
+# the vchord arg to skip it.
 pg_major=${pg_version%%.*}
 vchord_preload=timescaledb
 vchord_exts=""
 if [ "$vchord_version" != none ]; then
 	case "$(dpkg --print-architecture)" in
-	amd64) deb_arch=amd64 ;;
-	arm64) deb_arch=arm64 ;;
+	amd64) vchord_arch=x86_64 ;;
+	arm64) vchord_arch=aarch64 ;;
 	*) echo "postgres-build.sh: unsupported dpkg arch $(dpkg --print-architecture)" >&2; exit 1 ;;
 	esac
-	fetch "https://github.com/tensorchord/VectorChord/releases/download/${vchord_version}/postgresql-${pg_major}-vchord_${vchord_version}-1_${deb_arch}.deb" \
-		"$work/vchord.deb" "${VCHORD_UPSTREAM_SHA256:-}"
-	dpkg-deb -x "$work/vchord.deb" "$work/vchord"
-	cp -a "$work/vchord/usr/lib/postgresql/${pg_major}/lib/." "$prefix/lib/"
-	cp -a "$work/vchord/usr/share/postgresql/${pg_major}/extension/." "$prefix/share/extension/"
+	vchord_zip="postgresql-${pg_major}-vchord_${vchord_version}_${vchord_arch}-linux-gnu.zip"
+	vchord_url="https://github.com/pgsty/vchord/releases/download/${vchord_version}/${vchord_zip}"
+	# Prefer the caller's pin; otherwise verify against the release sidecar.
+	vchord_sha="${VCHORD_UPSTREAM_SHA256:-}"
+	if [ -z "$vchord_sha" ]; then
+		curl -fsSL --retry 3 -o "$work/${vchord_zip}.sha256" "${vchord_url}.sha256"
+		vchord_sha=$(awk 'NR == 1 { print $1 }' "$work/${vchord_zip}.sha256")
+		[ -n "$vchord_sha" ] || {
+			echo "postgres-build.sh: missing checksum in ${vchord_zip}.sha256" >&2
+			exit 1
+		}
+	fi
+	fetch "$vchord_url" "$work/${vchord_zip}" "$vchord_sha"
+	unzip -q "$work/${vchord_zip}" -d "$work/vchord"
+	cp -a "$work/vchord/pkglibdir/." "$prefix/lib/"
+	cp -a "$work/vchord/sharedir/extension/." "$prefix/share/extension/"
+	mkdir -p "$prefix/share/licenses/vchord"
+	cp -a "$work/vchord/LICENSE" "$prefix/share/licenses/vchord/LICENSE"
 	vchord_preload=timescaledb,vchord
 	vchord_exts="CREATE EXTENSION IF NOT EXISTS vchord;"
 fi
@@ -132,6 +147,9 @@ fi
 	echo "configure=--with-icu --with-openssl (plus contrib/pgcrypto, contrib/pg_stat_statements)"
 	echo "timescaledb-bootstrap=-DREGRESS_CHECKS=OFF -DWARNINGS_AS_ERRORS=OFF"
 	echo "pgvector-optflags=$CPU_BASELINE_FLAGS (runtime CPU dispatch enabled)"
+	if [ "$vchord_version" != none ]; then
+		echo "vchord-source=https://github.com/pgsty/vchord/releases/tag/${vchord_version} (AGPL-3.0-only; LICENSE at share/licenses/vchord/LICENSE)"
+	fi
 	echo "cc=$(${CC:-cc} --version | head -n 1)"
 	echo "upstream-checksums:"
 	cat "$UPSTREAM_SHA_LOG"
@@ -161,4 +179,12 @@ verify_extract "$asset" "$verify"
 	echo "postgres-build.sh: packaged archive is missing pg_stat_statements extension files" >&2
 	exit 1
 }
+if [ "$vchord_version" != none ]; then
+	[ -f "$verify/opt/postgresql/lib/vchord.so" ] &&
+		[ -f "$verify/opt/postgresql/share/extension/vchord.control" ] &&
+		[ -f "$verify/opt/postgresql/share/licenses/vchord/LICENSE" ] || {
+		echo "postgres-build.sh: packaged archive is missing vchord library, control file, or license" >&2
+		exit 1
+	}
+fi
 echo "built $asset"

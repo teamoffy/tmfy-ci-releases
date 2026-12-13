@@ -9,6 +9,12 @@ title="${2:?usage: publish-release.sh <tag> <title> <assets-dir>}"
 assets="${3:?usage: publish-release.sh <tag> <title> <assets-dir>}"
 repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
 
+# CI may only publish from main. Local runs without GITHUB_REF are allowed.
+if [ -n "${GITHUB_REF:-}" ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+	echo "publish-release.sh: refusing to publish from $GITHUB_REF" >&2
+	exit 1
+fi
+
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
@@ -46,11 +52,10 @@ if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
 	gh release upload "$tag" --repo "$repo" --clobber "$assets"/*
 	gh release edit "$tag" --repo "$repo" --title "$title" --notes-file "$notes"
 else
-	gh release create "$tag" --repo "$repo" \
-		--draft \
-		--title "$title" \
-		--notes-file "$notes" \
-		"$assets"/*
+	# Tie a new tag to the workflow commit instead of GitHub's default branch.
+	set -- --draft --title "$title" --notes-file "$notes"
+	[ -z "${GITHUB_SHA:-}" ] || set -- "$@" --target "$GITHUB_SHA"
+	gh release create "$tag" --repo "$repo" "$@" "$assets"/*
 fi
 # Publish only after every upload and notes update succeeds. This also recovers
 # a draft left behind by an interrupted create/upload on an earlier run.
