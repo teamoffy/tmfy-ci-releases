@@ -64,6 +64,8 @@ jobs:
         # Platform tests are offline; skopeo is replaced by fixture responses.
         # jq and zstd are provided by the runner image.
         run: python3 scripts/platform-test.py
+      - name: Check Bun source configuration
+        run: sh scripts/bun-source-test.sh
       - name: Check release integrity
         run: python3 scripts/release-test.py
       - name: Check OCI image manifest

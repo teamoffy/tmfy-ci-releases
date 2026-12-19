@@ -19,11 +19,12 @@ releases per product are kept.
 Supported targets are Linux x64, Linux arm64, and macOS arm64 (Apple Silicon).
 Each product publishes the subset listed below; Intel macOS, Windows, 32-bit
 targets, and other Linux architectures are outside this mirror's scope.
+Bun retains upstream's `aarch64` spelling in asset names and archive roots.
 
 | Product | Tracks | Targets | Installs to |
 |---|---|---|---|
 | aws-lc | [aws/aws-lc](https://github.com/aws/aws-lc) | linux-x64, linux-arm64, darwin-arm64 | `/opt/aws-lc` |
-| bun | [oven-sh/bun](https://github.com/oven-sh/bun) | linux-x64, linux-aarch64, darwin-x64, darwin-aarch64 | `bun-<platform>/` |
+| bun | [oven-sh/bun](https://github.com/oven-sh/bun) custom source build | linux-x64, linux-aarch64, darwin-aarch64 | `bun-<platform>/` |
 | openjdk | [Eclipse Temurin (Adoptium)](https://adoptium.net/) GA builds via the v3 API | linux-x64, linux-arm64, darwin-arm64 | `home/` (the JDK home) |
 | zlib-ng | [zlib-ng/zlib-ng](https://github.com/zlib-ng/zlib-ng) | linux-x64, linux-arm64, darwin-arm64 | `/opt/zlib-ng` |
 | postgres | PostgreSQL (latest within addon compatibility) + timescaledb + pgvector + [PGSTY vchord](https://github.com/pgsty/vchord) | linux-x64, linux-arm64 | `/opt/postgresql` |
@@ -95,7 +96,8 @@ x86-64 CPUs without v3 support cannot run these source-built x64 artifacts.
 
 OpenZFS follows the target Flatcar developer container and kernel configuration.
 Repacked binaries and OCI images retain upstream CPU requirements, not the
-repack runner's CPU. In particular, standard Bun x64 bundles require AVX2.
+repack runner's CPU. Custom Bun uses its upstream source build CPU defaults;
+the platform labels alone do not establish a lower instruction baseline.
 Passing a smoke test on one runner does not prove a lower CPU baseline.
 
 Run `sh scripts/cpu-baseline-test.sh` to check baseline selection, builder
@@ -232,8 +234,9 @@ Release tags are `<product>/v<version>`. Native-product assets are named
 `<product>-<version>-<platform>.tar.zst` and use `tar | zstd --ultra -22`; OCI
 asset names and layouts are described above. Every release ships
 `SHA256SUMS.txt`. Compiled-product archives embed `BUILD-INFO.txt` with
-upstream URLs, checksums, and the build recipe. Bun preserves the upstream
-archive layout, OpenJDK repacks the upstream JDK home as-is, the verbatim
+upstream URLs, checksums, and the build recipe. Custom Bun archives include
+the native binary and provenance JSON. OpenJDK repacks the upstream JDK home
+as-is, the verbatim
 mirrors (k3s, flatcar) ship upstream files untouched, the ci-tools and
 pulumi-plugin repacks carry only their staged binaries, and OCI assets are
 self-contained image layouts — none of those carries `BUILD-INFO.txt`; their
@@ -280,12 +283,21 @@ Product notes:
   `-I/opt/<name>/include -L/opt/<name>/lib`,
   `PKG_CONFIG_PATH=/opt/<name>/lib/pkgconfig`, or CMake `ZSTD_ROOT` /
   `GIT2_ROOT`. libgit2 bundles libssh2.
-- **bun**: repack of the standard official zips. The x64 assets require AVX2;
-  no `-baseline` variants are mirrored. The inner layout is unchanged, so
-  extract without `sudo`/`-C /`, then
-  `install bun-<platform>/bun ~/.bun/bin/bun`. Inside Actions, pinning a version
-  in `oven-sh/setup-bun` is usually simpler, since its cache only engages for
-  pinned versions; this mirror is for cold starts and non-Actions use.
+- **bun**: custom native source build with selectable removal of `aot`, `lint`,
+  `fmt`, and `bundler`; SQLite, package management and normal JS/TS remain.
+  All three targets build and test on matching native runners. macOS uses LLVM
+  `ld64.lld` with the runner's existing Xcode SDK and a macOS 13.0 deployment
+  target. Full native builds have not been rerun for this adapted recipe; CI
+  must pass native checks before publishing. No stock binary is substituted.
+  The default resolves the latest stable release tag, never master. Releases
+  use `bun-custom/<source>-<profile>-r3`, separate from historical official
+  mirrors under `bun/v*`. Stable 1.5.0 supports trimming; older releases such
+  as 1.4.4 fail clearly, and development use requires an explicit exact commit. See
+  [Bun source builds](CONTRIBUTING.md#bun-source-builds).
+  Archives contain the actual native executable `bun-<platform>/bun`, plus
+  license and provenance. Install that binary into `~/.bun/bin/bun`; there is
+  no shell launcher or sibling runtime requirement. An explicit embedded marker
+  enters the patched native runtime CLI. These are custom builds, not upstream zips.
 - **openjdk**: repack of Adoptium Temurin JDK bundles resolved at check time
   (the newest GA feature release published for all platforms; download URL +
   sha256 come from the Adoptium v3 API). The archive root is `home/`, so

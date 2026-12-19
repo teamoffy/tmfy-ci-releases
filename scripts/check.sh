@@ -462,7 +462,22 @@ emit_oci() { # <name> <repo:tag> <version>
 decide aws-lc "$(force_or aws-lc "$(latest_gh aws/aws-lc 's/^v//')")"
 
 # ----------------------------------------------------------------------- bun
-decide bun "$(force_or bun "$(latest_gh oven-sh/bun 's/^bun-v//')")"
+# Custom source builds use a separate namespace/profile from official mirrors.
+# shellcheck source=scripts/bun-source-config.sh
+. "$script_dir/bun-source-config.sh"
+if [ -n "${BUN_DEVELOPMENT_COMMIT:-}" ]; then
+	[ "$force_product" = bun ] && [ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ] || {
+		echo 'Development Bun requires workflow_dispatch with product=bun' >&2; exit 1
+	}
+fi
+bun_source_config "$(force_or bun "$(latest_gh oven-sh/bun 's/^bun-v//')")" \
+	"${BUN_DEVELOPMENT_COMMIT:-}" "${BUN_REMOVE:-}"
+bun_build=false
+if [ "$force_product" = bun ] || ! printf '%s\n' "$existing_tags" | grep -qxF "$bun_release_tag"; then
+	bun_build=true
+fi
+printf 'bun_version=%s\nbun_build=%s\nbun_release_tag=%s\nbun_remove=%s\nbun_commit=%s\n' \
+	"$bun_version" "$bun_build" "$bun_release_tag" "$bun_remove" "$bun_commit" >>"$out"
 
 # ------------------------------------------------------------------- openjdk
 # OpenJDK from Adoptium (Temurin GA builds), resolved through the v3 API —
