@@ -19,14 +19,15 @@ releases per product are kept.
 Supported targets are Linux x64, Linux arm64, and macOS arm64 (Apple Silicon).
 Each product publishes the subset listed below; Intel macOS, Windows, 32-bit
 targets, and other Linux architectures are outside this mirror's scope.
+Bun retains upstream's `aarch64` spelling in asset names and archive roots.
 
 | Product | Tracks | Targets | Installs to |
 |---|---|---|---|
 | aws-lc | [aws/aws-lc](https://github.com/aws/aws-lc) | linux-x64, linux-arm64, darwin-arm64 | `/opt/aws-lc` |
-| bun | [oven-sh/bun](https://github.com/oven-sh/bun) | linux-x64, linux-aarch64, darwin-x64, darwin-aarch64 | `bun-<platform>/` |
+| bun | [oven-sh/bun](https://github.com/oven-sh/bun) custom source build | linux-x64, linux-aarch64, darwin-aarch64 | `bun-<platform>/` |
 | openjdk | [Eclipse Temurin (Adoptium)](https://adoptium.net/) GA builds via the v3 API | linux-x64, linux-arm64, darwin-arm64 | `home/` (the JDK home) |
 | zlib-ng | [zlib-ng/zlib-ng](https://github.com/zlib-ng/zlib-ng) | linux-x64, linux-arm64, darwin-arm64 | `/opt/zlib-ng` |
-| postgres | PostgreSQL 18.x + timescaledb + pgvector + [PGSTY vchord](https://github.com/pgsty/vchord) | linux-x64, linux-arm64 | `/opt/postgresql` |
+| postgres | PostgreSQL (latest within addon compatibility) + timescaledb + pgvector + [PGSTY vchord](https://github.com/pgsty/vchord) | linux-x64, linux-arm64 | `/opt/postgresql` |
 | mysql | [MySQL](https://github.com/mysql/mysql-server) latest LTS "Linux - Generic" repack | linux-x64, linux-arm64 | `/opt/mysql` |
 | valkey | [valkey](https://github.com/valkey-io/valkey) + valkey-bloom | linux-x64, linux-arm64 | `/opt/valkey` |
 | clickhouse | [ClickHouse](https://github.com/ClickHouse/ClickHouse) LTS tags | linux-x64, linux-arm64 | `/opt/clickhouse` |
@@ -50,7 +51,15 @@ targets, and other Linux architectures are outside this mirror's scope.
 Version tracking:
 
 - **postgres** is a four-component combo (`<pg>-timescale<ts>-pgvector<vec>-vchord<vc>`),
-  with VectorChord tracked from [pgsty/vchord](https://github.com/pgsty/vchord);
+  with VectorChord tracked from [pgsty/vchord](https://github.com/pgsty/vchord).
+  Addons resolve first and bound PostgreSQL: timescaledb's
+  `.github/ci_settings.py` supplies per-major `EARLIEST`/`LATEST` bounds,
+  pgvector's README supplies its minimum major, and VectorChord's release
+  assets must include both Linux architecture zips for the PG major. The
+  newest PostgreSQL release inside that shared range wins, so an addon's
+  maximum major or minor holds the server back (for example, timescaledb
+  2.32.0 caps PG 18 at 18.6 until 2.32.1+ supports 18.7) instead of always
+  taking latest. A forced `pg/ts/vec/vchord` version bypasses this resolution.
   **valkey** is `<server>-bloom<bloom>`; **libgit2** is `<libgit2>-libssh2-<ssh2>`
   (the bundled SSH provider).
 - valkey and pgvector publish no binary GitHub releases, so their git tags are
@@ -72,22 +81,24 @@ Version tracking:
 ## CPU compatibility
 
 Source-built userland libraries and Valkey's bloom module use an architectural
-baseline rather than the build runner's CPU: `x86-64-v3` on Linux x64 and
-`armv8-a` on Linux arm64, and `apple-m1` on macOS arm64. The macOS baseline
+baseline rather than the build runner's CPU: `x86-64-v3+pclmul+aes` on Linux
+x64, `armv8-a` on Linux arm64, and `apple-m1` on macOS arm64. The macOS baseline
 requires an Apple M1 or newer processor. Release optimization remains enabled.
 AWS-LC, zlib-ng, zstd, and pgvector retain their runtime-selected accelerated
 implementations; instructions above the baseline belong in CPU-dispatched
 paths, not unconditional code. PostgreSQL explicitly overrides pgvector's
-upstream `-march=native` default. The Rust bloom module uses the `x86-64-v3`,
-`generic`, or `apple-m1` Rust target CPU. `BUILD-INFO.txt` records the baseline
-and C/C++ flags.
+upstream `-march=native` default. The Rust bloom module uses the `x86-64-v3`
+Rust target CPU with `+pclmulqdq,+aes` on Linux x64, or `generic`/`apple-m1`
+elsewhere. `BUILD-INFO.txt` records the baseline and C/C++ flags.
 
-The x86-64-v3 baseline requires AVX2, FMA, BMI1/2, and related features; older
-x86-64 CPUs without v3 support cannot run these source-built x64 artifacts.
+The Linux x64 baseline requires x86-64-v3 (AVX2, FMA, BMI1/2, and related
+features) plus PCLMUL and AES; older x86-64 CPUs without those features cannot
+run these source-built x64 artifacts.
 
 OpenZFS follows the target Flatcar developer container and kernel configuration.
 Repacked binaries and OCI images retain upstream CPU requirements, not the
-repack runner's CPU. In particular, standard Bun x64 bundles require AVX2.
+repack runner's CPU. Custom Bun uses its upstream source build CPU defaults;
+the platform labels alone do not establish a lower instruction baseline.
 Passing a smoke test on one runner does not prove a lower CPU baseline.
 
 Run `sh scripts/cpu-baseline-test.sh` to check baseline selection, builder
@@ -224,8 +235,9 @@ Release tags are `<product>/v<version>`. Native-product assets are named
 `<product>-<version>-<platform>.tar.zst` and use `tar | zstd --ultra -22`; OCI
 asset names and layouts are described above. Every release ships
 `SHA256SUMS.txt`. Compiled-product archives embed `BUILD-INFO.txt` with
-upstream URLs, checksums, and the build recipe. Bun preserves the upstream
-archive layout, OpenJDK repacks the upstream JDK home as-is, the verbatim
+upstream URLs, checksums, and the build recipe. Custom Bun archives include
+the native binary and provenance JSON. OpenJDK repacks the upstream JDK home
+as-is, the verbatim
 mirrors (k3s, flatcar) ship upstream files untouched, the ci-tools and
 pulumi-plugin repacks carry only their staged binaries, and OCI assets are
 self-contained image layouts — none of those carries `BUILD-INFO.txt`; their
@@ -272,12 +284,21 @@ Product notes:
   `-I/opt/<name>/include -L/opt/<name>/lib`,
   `PKG_CONFIG_PATH=/opt/<name>/lib/pkgconfig`, or CMake `ZSTD_ROOT` /
   `GIT2_ROOT`. libgit2 bundles libssh2.
-- **bun**: repack of the standard official zips. The x64 assets require AVX2;
-  no `-baseline` variants are mirrored. The inner layout is unchanged, so
-  extract without `sudo`/`-C /`, then
-  `install bun-<platform>/bun ~/.bun/bin/bun`. Inside Actions, pinning a version
-  in `oven-sh/setup-bun` is usually simpler, since its cache only engages for
-  pinned versions; this mirror is for cold starts and non-Actions use.
+- **bun**: custom native source build with selectable removal of `aot`, `lint`,
+  `fmt`, and `bundler`; SQLite, package management and normal JS/TS remain.
+  All three targets build and test on matching native runners. macOS uses LLVM
+  `ld64.lld` with the runner's existing Xcode SDK and a macOS 13.0 deployment
+  target. Full native builds have not been rerun for this adapted recipe; CI
+  must pass native checks before publishing. No stock binary is substituted.
+  The default resolves the latest stable release tag, never master. Releases
+  use `bun-custom/<source>-<profile>-r3`, separate from historical official
+  mirrors under `bun/v*`. Stable 1.5.0 supports trimming; older releases such
+  as 1.4.4 fail clearly, and development use requires an explicit exact commit. See
+  [Bun source builds](CONTRIBUTING.md#bun-source-builds).
+  Archives contain the actual native executable `bun-<platform>/bun`, plus
+  license and provenance. Install that binary into `~/.bun/bin/bun`; there is
+  no shell launcher or sibling runtime requirement. An explicit embedded marker
+  enters the patched native runtime CLI. These are custom builds, not upstream zips.
 - **openjdk**: repack of Adoptium Temurin JDK bundles resolved at check time
   (the newest GA feature release published for all platforms; download URL +
   sha256 come from the Adoptium v3 API). The archive root is `home/`, so

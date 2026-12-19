@@ -55,6 +55,15 @@ on:
           stacks: no version (republishes the resolved stacks release)
         required: false
         type: string
+      bun_development_commit:
+        description: 'Bun only: explicitly opt into an exact development commit (40 hex chars); empty uses release tag.'
+        required: false
+        type: string
+      bun_remove:
+        description: 'Bun removal subset: aot,lint,fmt,bundler. Use none to keep all.'
+        required: false
+        default: 'aot,lint,fmt,bundler'
+        type: string
 
 permissions:
   contents: read
@@ -80,6 +89,9 @@ jobs:
       aws_lc_build: ${{ steps.resolve.outputs.aws_lc_build }}
       bun_version: ${{ steps.resolve.outputs.bun_version }}
       bun_build: ${{ steps.resolve.outputs.bun_build }}
+      bun_release_tag: ${{ steps.resolve.outputs.bun_release_tag }}
+      bun_remove: ${{ steps.resolve.outputs.bun_remove }}
+      bun_commit: ${{ steps.resolve.outputs.bun_commit }}
       openjdk_version: ${{ steps.resolve.outputs.openjdk_version }}
       openjdk_artifacts: ${{ steps.resolve.outputs.openjdk_artifacts }}
       openjdk_build: ${{ steps.resolve.outputs.openjdk_build }}
@@ -156,6 +168,8 @@ jobs:
           FORCE_PRODUCT: ${{ inputs.product }}
           FORCE_VERSION: ${{ inputs.version }}
           FORCE_ONLY: ${{ inputs.force_only }}
+          BUN_DEVELOPMENT_COMMIT: ${{ inputs.bun_development_commit }}
+          BUN_REMOVE: ${{ inputs.bun_remove }}
         run: sh scripts/check.sh
       - name: Upload resolved stacks
         if: steps.resolve.outputs.stacks_build == 'true'
@@ -252,22 +266,60 @@ jobs:
   build-bun:
     needs: check
     if: needs.check.outputs.bun_build == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux-x64, linux-aarch64, darwin-x64, darwin-aarch64]
+        include:
+          - platform: linux-x64
+            runner: ubuntu-26.04
+            jobs: 2
+          - platform: linux-aarch64
+            runner: ubuntu-26.04-arm
+            jobs: 2
+          - platform: darwin-aarch64
+            runner: macos-26
+            jobs: 1
+    env:
+      BUN_PLATFORM: ${{ matrix.platform }}
+      BUN_DEVELOPMENT_COMMIT: ${{ needs.check.outputs.bun_commit }}
+      BUN_REMOVE: ${{ needs.check.outputs.bun_remove }}
+      BUN_BUILD_JOBS: ${{ matrix.jobs }}
+      BUN_CUSTOM_LINK_JOBS: ${{ matrix.jobs }}
     steps:
       - name: Clone the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
-      - name: Repack Bun release
+      - name: Set native build workspace
+        run: printf 'BUN_WORK=%s/bun-work\n' "$RUNNER_TEMP" >>"$GITHUB_ENV"
+      - name: Fetch and validate Bun source
         env:
-          BUN_WORK: ${{ runner.temp }}/bun-work
-          BUN_PLATFORMS: ${{ matrix.platform }}
-        run: sh scripts/bun-repack.sh "${{ needs.check.outputs.bun_version }}"
+          VERSION: ${{ needs.check.outputs.bun_version }}
+        run: sh scripts/bun-source-build.sh "$VERSION" prepare
+      - name: Install Linux build prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nasm zstd pkg-config build-essential unzip xz-utils
+      - name: Install macOS LLVM and archive prerequisites
+        if: runner.os == 'macOS'
+        run: |
+          for name in llvm lld; do
+            if brew info --formula "$name@23" >/dev/null 2>&1; then
+              brew install "$name@23"
+            else
+              brew install "$name"
+            fi
+          done
+          brew install zstd nasm pkg-config
+      - name: Install native source toolchain
+        run: sh scripts/bun-source-bootstrap.sh
+      - name: Build, trim and smoke-test Bun
+        env:
+          VERSION: ${{ needs.check.outputs.bun_version }}
+        run: sh scripts/bun-source-build.sh "$VERSION" build
       - name: Upload build artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -287,6 +339,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.check.outputs.bun_version }}
+      BUN_RELEASE_TAG: ${{ needs.check.outputs.bun_release_tag }}
+      BUN_REMOVE: ${{ needs.check.outputs.bun_remove }}
     steps:
       - name: Clone the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -298,19 +352,25 @@ jobs:
           pattern: bun-*
           merge-multiple: true
           path: assets
-      - name: Publish release
+      - name: Verify three matching natively tested platforms
+        run: python3 scripts/bun-source-release-verify.py assets
+      - name: Publish custom source release
         run: |
           set -eu
-          sh scripts/publish-release.sh "bun/v${VERSION}" "bun v${VERSION}" assets <<EOF
-          Bun v${VERSION} mirrored from oven-sh/bun as max-zstd (level 22) tar.zst.
+          case "$BUN_RELEASE_TAG" in bun-custom/*) ;; *) exit 1 ;; esac
+          sh scripts/publish-release.sh "$BUN_RELEASE_TAG" "Bun custom $BUN_RELEASE_TAG" assets <<EOF
+          Custom source-built Bun; not an official upstream binary.
 
-          - Upstream: https://github.com/oven-sh/bun/releases/tag/bun-v${VERSION}
-          - Upstream zip checksums were verified against SHASUMS256.txt before repacking.
-          - Variants: standard upstream builds; x64 requires AVX2. No \`-baseline\`, musl, or Windows variants.
-          - Layout: the archive root is \`bun-<platform>/\`, same as the official zips.
-          - Extraction needs zstd (preinstalled on GitHub runner images): \`tar --zstd -xf <asset>\`
-          - Verify: \`sha256sum -c SHA256SUMS.txt\`
-          - Licenses: MIT for Bun itself; the binary statically links JavaScriptCore (LGPL-2.1) and other vendored libraries — see the upstream LICENSE.md
+          - Source reference and exact commit: see each platform's provenance JSON.
+          - Removed feature groups: $BUN_REMOVE. SQLite, package manager, interpreter and transpiler retained.
+          - Development commits are opt-in and never replace bun/v* official-mirror releases.
+          - Layout: bun-<platform>/bun is the actual native executable, plus license and provenance.
+          - An explicit embedded marker selects the patched native runtime CLI before application startup.
+          - All three targets build and run tests natively. macOS uses LLVM ld64.lld with the runner's Xcode SDK and a macOS 13.0 deployment target.
+          - Native architecture/revision/signature checks, runtime smoke and archive re-extraction must pass before publication.
+          - Linux compatibility: native host toolchain, not the official older glibc sysroot. See provenance GLIBC symbol requirements.
+          - Verify: sha256sum -c SHA256SUMS.txt
+          - Licenses: MIT for Bun; statically linked JavaScriptCore and vendored components retain upstream licenses.
           EOF
 
   # --------------------------------------------------------------- openjdk

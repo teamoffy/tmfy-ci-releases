@@ -12,14 +12,15 @@ check_baseline() {
 	[ "$CPU_BASELINE" = "$2" ]
 	[ "$CPU_BASELINE_FLAGS" = "$4" ]
 	[ "$CPU_BASELINE_RUST_CPU" = "$3" ]
+	[ "$CPU_BASELINE_RUST_FEATURES" = "$5" ]
 	[ "$CFLAGS" = "-O3 $CPU_BASELINE_FLAGS" ]
 	[ "$CXXFLAGS" = "-O2 $CPU_BASELINE_FLAGS" ]
 	sh -eu -c '[ "$CFLAGS" = "-O3 $CPU_BASELINE_FLAGS" ] && [ "$CXXFLAGS" = "-O2 $CPU_BASELINE_FLAGS" ]'
 }
 
-check_baseline linux-x64 x86-64-v3 x86-64-v3 '-march=x86-64-v3 -mtune=generic'
-check_baseline linux-arm64 armv8-a generic '-march=armv8-a -mtune=generic'
-check_baseline darwin-arm64 apple-m1 apple-m1 '-mcpu=apple-m1'
+check_baseline linux-x64 x86-64-v3+pclmul+aes x86-64-v3 '-march=x86-64-v3 -mpclmul -maes -mtune=generic' '+pclmulqdq,+aes'
+check_baseline linux-arm64 armv8-a generic '-march=armv8-a -mtune=generic' ''
+check_baseline darwin-arm64 apple-m1 apple-m1 '-mcpu=apple-m1' ''
 unset CFLAGS CXXFLAGS
 setup_cpu_baseline linux-x64
 [ "$CFLAGS" = "-O3 $CPU_BASELINE_FLAGS" ]
@@ -47,6 +48,7 @@ awk '
 grep -Fq -- '-DWITH_NATIVE_INSTRUCTIONS=OFF' "$script_dir/zlib-ng-build.sh"
 grep -Fq -- '-DWITH_RUNTIME_CPU_DETECTION=ON' "$script_dir/zlib-ng-build.sh"
 grep -Fq "target-cpu=\$CPU_BASELINE_RUST_CPU" "$script_dir/valkey-build.sh"
+grep -Fq "target-feature=\$CPU_BASELINE_RUST_FEATURES" "$script_dir/valkey-build.sh"
 
 case "$(uname -s)-$(uname -m)" in
 Linux-x86_64) host_platform=linux-x64 ;;
@@ -84,6 +86,14 @@ printf '%s\n' \
 	'#endif' \
 	'int baseline_probe;' |
 	compile_probe
+if [ "$host_platform" = linux-x64 ]; then
+	printf '%s\n' \
+		'#if !defined(__PCLMUL__) || !defined(__AES__)' \
+		'#error x86-64-v3 baseline is missing PCLMUL or AES' \
+		'#endif' \
+		'int x86_crypto_probe;' |
+		compile_probe
+fi
 if [ "$host_platform" = darwin-arm64 ]; then
 	printf '%s\n' \
 		'#if !defined(__ARM_NEON) || !defined(__ARM_FEATURE_AES) || !defined(__ARM_FEATURE_SHA2)' \

@@ -277,6 +277,74 @@ esac
                 env=self.env, capture_output=True, text=True)
             self.assertEqual(result.returncode, expected, result.stderr)
 
+    def run_lib(self, expr, stdin=""):
+        return subprocess.run(
+            ["sh", "-ec", f'. "$1"; {expr}', "sh", str(SCRIPTS / "lib.sh")],
+            input=stdin, env=self.env, capture_output=True, text=True)
+
+    def test_postgres_addon_compatibility_bounds(self):
+        ts_2320 = '''# Common settings for our CI jobs
+PG16_EARLIEST = "16.6"
+PG16_LATEST = "16.15"
+PG16_LATEST_WIN = "16.15"
+PG17_EARLIEST = "17.3"
+PG17_LATEST = "17.11"
+PG18_EARLIEST = "18.0"
+PG18_LATEST = "18.6"
+PG18_LATEST_WIN = "18.6"
+PG19_EARLIEST = "19rc1"
+PG19_LATEST = "19rc1"
+PG_LATEST = [PG16_LATEST, PG17_LATEST, PG18_LATEST]
+'''
+        ts_2321 = ts_2320.replace('PG16_LATEST = "16.15"', 'PG16_LATEST = "16.16"') \
+                         .replace('PG18_LATEST = "18.6"', 'PG18_LATEST = "18.7"')
+        # PG19_LATEST is stable but omitted from PG_LATEST: not supported yet.
+        ts_unsupported_pg19 = ts_2321.replace('PG19_LATEST = "19rc1"', 'PG19_LATEST = "19.0"')
+        cases = [
+            (ts_2320, "16.6 18.6\n"),
+            (ts_2321, "16.6 18.7\n"),
+            (ts_unsupported_pg19, "16.6 18.7\n"),
+            ('PG18_EARLIEST = "18.0"\nPG18_LATEST = "18.6"\n', "18.0 18.6\n"),
+        ]
+        for fixture, expected in cases:
+            with self.subTest(expected=expected):
+                result = self.run_lib("timescaledb_pg_bounds", fixture)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
+
+        result = self.run_lib("pgvector_pg_bounds",
+                              "Compile and install the extension (supports Postgres 15+)\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "15.0 -\n")
+
+        assets = []
+        for major in (15, 16, 17, 18, 19):
+            for arch in ("x86_64", "aarch64"):
+                assets.append(f"postgresql-{major}-vchord_1.5.0_{arch}-linux-gnu.zip")
+                assets.append(f"postgresql-{major}-vchord_1.5.0_{arch}-linux-gnu.zip.sha256")
+        assets.append("postgresql-17-vchord_1.5.0-1_amd64.deb")
+        result = self.run_lib("vchord_pg_bounds", "\n".join(assets) + "\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "15 19\n")
+        result = self.run_lib(
+            "vchord_pg_bounds",
+            "\n".join(a for a in assets if "_aarch64-linux-gnu.zip" not in a or "-19-" not in a) + "\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "15 18\n")
+        result = self.run_lib("vchord_pg_bounds", "postgresql-18-vchord_1.5.0_x86_64-linux-gnu.zip\n")
+        self.assertNotEqual(result.returncode, 0)
+
+        for version, key, max_key in (("18.7", "180007", "180007"),
+                                      ("18", "180000", "189999"),
+                                      ("19.0", "190000", "190000")):
+            with self.subTest(version=version):
+                result = self.run_lib(f"pg_version_key {version}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), key)
+                result = self.run_lib(f"pg_version_max_key {version}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), max_key)
+
     def link_tools(self, *names):
         tools = self.root / "tools"
         tools.mkdir()
