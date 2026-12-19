@@ -321,14 +321,12 @@ indexes can still override these files according to sysext overlay ordering.
 
 ## Bun source builds
 
-The Bun pipeline changes from mirroring to compiling. `check.sh` keeps its
-existing latest stable GitHub release resolution and scheduled 12-hour bake-in.
-No branch tip, `master`, or `canary` tag is used implicitly. Stable **1.5.0**
-supports trimmable builds with the reviewed CLI patch; releases such as 1.4.4
-fail clearly rather than publishing an untrimmed binary or secretly switching
-to development. Any stable source must support trimmable builds and the
-reviewed CLI patch must apply cleanly; review/update that patch when upstream
-changes.
+Bun is built natively from source. `check.sh` resolves the latest stable
+GitHub release with the scheduled 12-hour bake-in window. No branch tip,
+`master`, or `canary` tag is used implicitly. Stable sources must support
+trimmable builds and apply the reviewed CLI patch cleanly; unsupported
+releases fail clearly rather than publishing an untrimmed binary or secretly
+switching to development. Review and update the patch when upstream changes.
 
 For a development source, explicitly dispatch:
 
@@ -348,16 +346,15 @@ comma-separated subset of `aot,lint,fmt,bundler`, or `none`. Names are validated
 deduplicated and put in canonical order. Removing SQLite, package management,
 the interpreter, or the transpiler is not supported by this recipe.
 
-Custom releases are separate from the old mirror namespace:
+Custom releases use a separate namespace from official mirrors:
 
 - Stable: `bun-custom/v<version>-<canonical-removal-profile>-r3`
 - Development: `bun-custom/dev-<full-commit>-<canonical-removal-profile>-r3`
 
 The profile is part of the tag, so different removals do not overwrite each
 other. The `r3` suffix is a recipe revision; bump it when changing source patches
-or packaging behavior. Custom releases are intentionally not covered by the
-historical `bun/` cleanup policy. Review a separate retention policy before
-accumulating many development builds.
+or packaging behavior. `bun-custom/` releases are not currently pruned by
+`prune-releases.sh`.
 
 ### Native build and installation
 
@@ -378,14 +375,13 @@ runner's existing Xcode installation. This recipe does not fetch an Apple SDK,
 accept Apple terms, or build macOS on Linux. Host/target mismatches fail before
 compilation. No x64 baseline, musl or Windows build is implied.
 
-Full native builds have not been rerun for this adapted recipe; see
-[validation notes](docs/BUN-SOURCE-VALIDATION.md) for prior measurements and scope. Native macOS checks are mandatory release gates;
-existing stock mirror binaries are never substituted for source-built targets.
-Source compilation is substantially heavier than the former ZIP mirror:
-it downloads LLVM/Rust/WebKit and native dependencies. CI uses two compile/link
-jobs on Linux and one on macOS, with a three-hour timeout per platform (upstream
-Bun allows one hour per build on larger build agents). Hosted runner disk, memory
-and time limits may still require a larger native runner. All three platform builds
+Native Linux and macOS checks are mandatory release gates; existing stock
+mirror binaries are never substituted for source-built targets. Source
+compilation is heavy: it downloads LLVM/Rust/WebKit and native dependencies. CI
+uses two compile/link jobs on Linux and one on macOS, with a three-hour timeout
+per platform (upstream Bun allows one hour per build on larger build agents).
+Hosted runner disk, memory and time limits may still require a larger native
+runner. All three platform builds
 must pass before release publication; an untested platform is never marked
 as verified based on a Linux test.
 
@@ -464,13 +460,11 @@ sh scripts/bun-source-build.sh 1.5.0 build
 it defaults to `BUN_BUILD_JOBS` and is recorded in provenance. The patched
 upstream linker flags apply both `--threads` and `--thinlto-jobs` where supported. This bounds
 concurrency, not total memory: the final link can still require substantial RAM
-and hosted runner limits may require a larger native runner. A two-job source
-build is much more expensive than the former archive repack. `BUN_BOOTSTRAP_BUN` selects the
-bootstrap runtime; `BUN_SOURCE_BUN` overrides the expected newly built binary
-path for a different upstream output layout. Neither skips native compilation.
-Use a fresh `BUN_WORK` for another source reference. Run offline recipe checks
-with `sh scripts/bun-source-test.sh`; these validate configuration and fail-closed
-stable handling, and are **not** evidence that a native build passed.
+and hosted runner limits may require a larger native runner. `BUN_BOOTSTRAP_BUN`
+selects the bootstrap runtime; `BUN_SOURCE_BUN` overrides the expected newly
+built binary path for a different upstream output layout. Neither skips native
+compilation. Use a fresh `BUN_WORK` for another source reference. Run offline
+recipe checks with `sh scripts/bun-source-test.sh`.
 
 
 ### Linux runtime compatibility
@@ -481,10 +475,5 @@ the official release's older Linux compatibility. The packaged provenance
 records `hostGlibc`, all `glibcSymbolVersions`, and
 `highestRequiredGlibcSymbolVersion` measured with readelf. That highest symbol
 version is a necessary libc requirement, not proof of compatibility with every
-distribution providing it. Runtime smoke tests cover only the native build host.
-Use matching/newer hosts or separately validate the intended deployment image;
-provisioning and testing an older pinned sysroot is separate work.
-
-See [the checked local validation report](docs/BUN-SOURCE-VALIDATION.md) for the
-exact source/patch, executable-size measurements, passed checks and untested
-platforms. It does not assert hosted CI success or publication.
+distribution providing it. Runtime smoke tests cover the native build host; use
+matching/newer hosts or separately validate the intended deployment image.

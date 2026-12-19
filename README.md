@@ -288,12 +288,11 @@ Product notes:
   `fmt`, and `bundler`; SQLite, package management and normal JS/TS remain.
   All three targets build and test on matching native runners. macOS uses LLVM
   `ld64.lld` with the runner's existing Xcode SDK and a macOS 13.0 deployment
-  target. Full native builds have not been rerun for this adapted recipe; CI
-  must pass native checks before publishing. No stock binary is substituted.
-  The default resolves the latest stable release tag, never master. Releases
-  use `bun-custom/<source>-<profile>-r3`, separate from historical official
-  mirrors under `bun/v*`. Stable 1.5.0 supports trimming; older releases such
-  as 1.4.4 fail clearly, and development use requires an explicit exact commit. See
+  target. CI builds and tests all targets natively before publishing; no stock
+  binary is substituted. The default resolves the latest stable release tag,
+  never master. Releases use `bun-custom/<source>-<profile>-r3`, separate from
+  official mirrors under `bun/v*`. Unsupported stable releases fail clearly,
+  and development use requires an explicit exact commit. See
   [Bun source builds](CONTRIBUTING.md#bun-source-builds).
   Archives contain the actual native executable `bun-<platform>/bun`, plus
   license and provenance. Install that binary into `~/.bun/bin/bun`; there is

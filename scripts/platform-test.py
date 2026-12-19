@@ -45,7 +45,7 @@ class Platforms(unittest.TestCase):
             "postgres": ("POSTGRES", ["1"] * 4), "valkey": ("VALKEY", ["1", "1"]),
             "pebble": ("PEBBLE", ["1"]), "clickhouse": ("CLICKHOUSE", ["1"]),
             "typesense": ("TYPESENSE", ["1"]), "sqlite": ("SQLITE", ["3.54.1"]),
-            "mysql": ("MYSQL", ["1"]), "bun-source": ("BUN", ["1.4.4"]), "chrome-for-testing": ("CFT", ["1"]),
+            "mysql": ("MYSQL", ["1"]), "bun-source": ("BUN", ["1.5.0"]), "chrome-for-testing": ("CFT", ["1"]),
             "playwright-browsers": ("PW_BROWSERS", ["1"]),
         }
         for product, (prefix, args) in products.items():
@@ -81,7 +81,7 @@ class Platforms(unittest.TestCase):
 
     def test_bun_source_rejects_intel_mac_before_side_effects(self):
         self.host("Darwin", "x86_64")
-        for script, args in (("bun-source-build.sh", ["1.4.4", "prepare"]),
+        for script, args in (("bun-source-build.sh", ["1.5.0", "prepare"]),
                              ("bun-source-bootstrap.sh", [])):
             with self.subTest(script=script):
                 work = self.root / "bun-work"

@@ -1,29 +1,29 @@
 #!/bin/sh
-# Offline configuration tests. These do not claim a native Bun build passed.
+# Offline Bun source configuration and build-gate tests.
 set -eu
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=scripts/bun-source-config.sh
 . "$script_dir/bun-source-config.sh"
-bun_source_config 1.4.4 '' ''
-[ "$bun_ref" = bun-v1.4.4 ]
+bun_source_config 1.5.0 '' ''
+[ "$bun_ref" = bun-v1.5.0 ]
 [ "$bun_canary" = off ]
-[ "$bun_release_tag" = bun-custom/v1.4.4-aot-lint-fmt-bundler-r3 ]
-bun_source_config 1.4.4 '' bundler,aot,bundler
+[ "$bun_release_tag" = bun-custom/v1.5.0-aot-lint-fmt-bundler-r3 ]
+bun_source_config 1.5.0 '' bundler,aot,bundler
 [ "$bun_remove" = aot,bundler ]
-bun_source_config 1.4.4 7ca0042d3ba23ed60fd9cd8af1a1ce6ec3f8d074 none
+bun_source_config 1.5.0 9749a871ac9f4fec0bc51eea60116890314e5e37 none
 [ "$bun_canary" = on ]
-[ "$bun_release_tag" = bun-custom/dev-7ca0042d3ba23ed60fd9cd8af1a1ce6ec3f8d074-none-r3 ]
+[ "$bun_release_tag" = bun-custom/dev-9749a871ac9f4fec0bc51eea60116890314e5e37-none-r3 ]
 for bad in sqlite pm cli fetch unknown aot,,fmt "aot,"; do
-	if bun_source_config 1.4.4 '' "$bad" >/dev/null 2>&1; then
+	if bun_source_config 1.5.0 '' "$bad" >/dev/null 2>&1; then
 		echo "Accepted forbidden removal: $bad" >&2; exit 1
 	fi
 done
-for bad in canary master HEAD 7ca0042; do
-	if bun_source_config 1.4.4 "$bad" aot >/dev/null 2>&1; then
+for bad in canary master HEAD 9749a87; do
+	if bun_source_config 1.5.0 "$bad" aot >/dev/null 2>&1; then
 		echo "Accepted unpinned development ref: $bad" >&2; exit 1
 	fi
 done
-for bad in '1.4.4;exit' 1 1.4 1..4 1.4.4.4 01.4.4 .1.4 1.4.; do
+for bad in '1.5.0;exit' 1 1.5 1..5 1.5.0.0 01.5.0 .1.5.0 1.5.; do
 	if bun_source_config "$bad" '' aot >/dev/null 2>&1; then
 		echo "Accepted invalid version: $bad" >&2; exit 1
 	fi
@@ -55,10 +55,10 @@ MOCK
 chmod +x "$tmp/bin/git"
 if PATH="$tmp/bin:$PATH" MOCK_LOG="$tmp/fetch.log" BUN_WORK="$tmp/work" \
 	BUN_DEVELOPMENT_COMMIT='' BUN_REMOVE=aot \
-	sh "$script_dir/bun-source-build.sh" 1.4.4 prepare >"$tmp/result" 2>&1; then
+	sh "$script_dir/bun-source-build.sh" 1.5.0 prepare >"$tmp/result" 2>&1; then
 	echo 'Unsupported stable source was accepted' >&2; exit 1
 fi
-grep -qx 'fetch --depth=1 origin bun-v1.4.4' "$tmp/fetch.log"
+grep -qx 'fetch --depth=1 origin bun-v1.5.0' "$tmp/fetch.log"
 grep -q 'does not support trimmable builds' "$tmp/result"
 echo 'Stable fail-closed source tests passed'
 
@@ -79,7 +79,7 @@ chmod +x "$tmp/bin/fake-build"
 for channel in stable development; do
 	commit=1111111111111111111111111111111111111111
 	dev=
-	ref=bun-v1.4.4
+	ref=bun-v1.5.0
 	canary=off
 	if [ "$channel" = development ]; then dev=$commit; ref=$commit; canary=on; fi
 	printf '%s\n' "$ref" >"$tmp/work/source-ref"
@@ -91,7 +91,7 @@ for channel in stable development; do
 		GITHUB_SHA=recipe-sha BUILDKITE_COMMIT=other-recipe-sha BUN_CUSTOM_LINK_JOBS=3 \
 		BUN_WORK="$tmp/work" BUN_DEVELOPMENT_COMMIT="$dev" BUN_REMOVE=aot \
 		BUN_BOOTSTRAP_BUN="$tmp/bin/fake-build" \
-		sh "$script_dir/bun-source-build.sh" 1.4.4 build >"$tmp/build-result" 2>&1 || rc=$?
+		sh "$script_dir/bun-source-build.sh" 1.5.0 build >"$tmp/build-result" 2>&1 || rc=$?
 	[ "$rc" -eq 42 ] || { cat "$tmp/build-result" >&2; exit 1; }
 	grep -qx "GIT_SHA=$commit" "$tmp/build.log"
 	grep -qx 'GITHUB_SHA=missing' "$tmp/build.log"
@@ -105,7 +105,7 @@ rc=0
 PATH="$tmp/bin:$PATH" MOCK_DIFF=unexpected-source-edit BUN_WORK="$tmp/work" \
 	BUN_DEVELOPMENT_COMMIT="$commit" BUN_REMOVE=aot \
 	BUN_BOOTSTRAP_BUN="$tmp/bin/fake-build" \
-	sh "$script_dir/bun-source-build.sh" 1.4.4 build >"$tmp/modified-result" 2>&1 || rc=$?
+	sh "$script_dir/bun-source-build.sh" 1.5.0 build >"$tmp/modified-result" 2>&1 || rc=$?
 [ "$rc" -eq 1 ]
 grep -q 'Tracked Bun source changed after prepare' "$tmp/modified-result"
 echo 'Tracked source mutation rejection test passed'
@@ -134,7 +134,7 @@ for change in untracked edited removed; do
 	MOCK_BUILD_LOG="$tmp/real-build.log" BUN_WORK="$real_work" \
 		BUN_DEVELOPMENT_COMMIT="$real_commit" BUN_REMOVE=aot \
 		BUN_BOOTSTRAP_BUN="$tmp/bin/fake-build" \
-		sh "$script_dir/bun-source-build.sh" 1.4.4 build >"$tmp/real-result" 2>&1 || rc=$?
+		sh "$script_dir/bun-source-build.sh" 1.5.0 build >"$tmp/real-result" 2>&1 || rc=$?
 	if [ "$change" = untracked ]; then
 		[ "$rc" -eq 42 ] || { cat "$tmp/real-result" >&2; exit 1; }
 	else
@@ -146,7 +146,7 @@ echo 'Real Git source integrity and untracked-output tests passed'
 # Platform mismatch is rejected before attempting any source/network operation.
 rc=0
 BUN_WORK="$tmp/mismatch" BUN_PLATFORM=not-a-native-platform \
-	sh "$script_dir/bun-source-build.sh" 1.4.4 prepare >"$tmp/mismatch-result" 2>&1 || rc=$?
+	sh "$script_dir/bun-source-build.sh" 1.5.0 prepare >"$tmp/mismatch-result" 2>&1 || rc=$?
 [ "$rc" -eq 1 ]
 grep -q 'Native build required' "$tmp/mismatch-result"
 # Mock uname only to inspect native Mac build arguments, never execute Mac code.
@@ -160,7 +160,7 @@ rc=0
 PATH="$tmp/bin:$PATH" MOCK_BUILD_LOG="$tmp/mac-build.log" BUN_WORK="$tmp/work" \
 	BUN_PLATFORM=darwin-aarch64 BUN_DEVELOPMENT_COMMIT="$commit" BUN_REMOVE=aot \
 	BUN_BOOTSTRAP_BUN="$tmp/bin/fake-build" \
-	sh "$script_dir/bun-source-build.sh" 1.4.4 build >"$tmp/mac-result" 2>&1 || rc=$?
+	sh "$script_dir/bun-source-build.sh" 1.5.0 build >"$tmp/mac-result" 2>&1 || rc=$?
 [ "$rc" -eq 42 ] || { cat "$tmp/mac-result" >&2; exit 1; }
 grep -qx -- '--macos-lld=on' "$tmp/mac-build.log"
 grep -qx -- '--osx-deployment-target=13.0' "$tmp/mac-build.log"
@@ -173,12 +173,12 @@ root.mkdir()
 platforms = ("linux-x64", "linux-aarch64", "darwin-aarch64")
 for platform in platforms:
     p = dict(recipe="r3", platform=platform, sourceCommit="a" * 40, buildRevision="a" * 40,
-             sourcePatchSHA256="b" * 64, sourceReference="bun-v1.4.4", remove=["aot"],
+             sourcePatchSHA256="b" * 64, sourceReference="bun-v1.5.0", remove=["aot"],
              removalMetadataVerified=True, sourceRegressionPassed=True, nativeValidation="passed",
              nativeValidationPlatform=platform, nativeValidationRevision="a" * 40,
              nativeSignature="verified" if platform == "darwin-aarch64" else "unsigned")
     (root / f"bun-{platform}-provenance.json").write_text(json.dumps(p))
-    (root / f"bun-v1.4.4-aot-r3-{platform}.tar.zst").touch()
+    (root / f"bun-v1.5.0-aot-r3-{platform}.tar.zst").touch()
 def passes():
     return subprocess.run([sys.executable, checker, str(root)], capture_output=True).returncode == 0
 assert passes(), "Complete native metadata should pass"
