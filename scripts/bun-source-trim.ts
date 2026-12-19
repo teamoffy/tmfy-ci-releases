@@ -61,6 +61,12 @@ for (const group of remove) {
     expectedRemoved.add(feature.index);
   }
 }
+if (remove.includes("aot")) {
+  // Without the AOT compiler no compiled code runs, so its runtime-operation families leave too.
+  for (const feature of model.features) {
+    if (feature.enteredFrom === "compiled-code") expectedRemoved.add(feature.index);
+  }
+}
 if (actualRemoved.length !== expectedRemoved.size || actualRemoved.some((index: number) => !expectedRemoved.has(index))) {
   throw new Error("Embedded removed features do not exactly match baseline plus requested groups");
 }
