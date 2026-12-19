@@ -173,7 +173,7 @@ jobs:
         run: sh scripts/check.sh
       - name: Upload resolved stacks
         if: steps.resolve.outputs.stacks_build == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stacks
           path: ${{ steps.resolve.outputs.stacks_file }}
@@ -203,7 +203,7 @@ jobs:
         with:
           show-progress: false
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
           check-latest: true
@@ -217,7 +217,7 @@ jobs:
           AWS_LC_WORK: ${{ runner.temp }}/aws-lc-build
         run: sh scripts/aws-lc-build.sh "${{ needs.check.outputs.aws_lc_version }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: aws-lc-${{ matrix.platform }}
           path: ${{ runner.temp }}/aws-lc-build/out/
@@ -241,7 +241,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: aws-lc-*
           merge-multiple: true
@@ -321,7 +321,7 @@ jobs:
           VERSION: ${{ needs.check.outputs.bun_version }}
         run: sh scripts/bun-source-build.sh "$VERSION" build
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bun-${{ matrix.platform }}
           path: ${{ runner.temp }}/bun-work/out/
@@ -347,7 +347,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: bun-*
           merge-multiple: true
@@ -403,7 +403,7 @@ jobs:
             "${{ needs.check.outputs.openjdk_version }}" \
             "${{ matrix.platform }}" $spec
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openjdk-${{ matrix.platform }}
           path: ${{ runner.temp }}/openjdk-work/out/
@@ -427,7 +427,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: openjdk-*
           merge-multiple: true
@@ -477,7 +477,7 @@ jobs:
           ZLIB_NG_WORK: ${{ runner.temp }}/zlib-ng-build
         run: sh scripts/zlib-ng-build.sh "${{ needs.check.outputs.zlib_ng_version }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zlib-ng-${{ matrix.platform }}
           path: ${{ runner.temp }}/zlib-ng-build/out/
@@ -501,7 +501,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: zlib-ng-*
           merge-multiple: true
@@ -555,7 +555,7 @@ jobs:
             "${{ needs.check.outputs.postgres_vec }}" \
             "${{ needs.check.outputs.postgres_vchord }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: postgres-${{ matrix.platform }}
           path: ${{ runner.temp }}/postgres-build/out/
@@ -583,7 +583,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: postgres-*
           merge-multiple: true
@@ -634,7 +634,7 @@ jobs:
             "${{ needs.check.outputs.valkey_server }}" \
             "${{ needs.check.outputs.valkey_bloom }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: valkey-${{ matrix.platform }}
           path: ${{ runner.temp }}/valkey-build/out/
@@ -660,7 +660,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: valkey-*
           merge-multiple: true
@@ -704,7 +704,7 @@ jobs:
           CLICKHOUSE_WORK: ${{ runner.temp }}/clickhouse-build
         run: sh scripts/clickhouse-build.sh "${{ needs.check.outputs.clickhouse_version }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clickhouse-${{ matrix.platform }}
           path: ${{ runner.temp }}/clickhouse-build/out/
@@ -728,7 +728,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: clickhouse-*
           merge-multiple: true
@@ -772,7 +772,7 @@ jobs:
           PEBBLE_WORK: ${{ runner.temp }}/pebble-build
         run: sh scripts/pebble-build.sh "${{ needs.check.outputs.pebble_version }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pebble-${{ matrix.platform }}
           path: ${{ runner.temp }}/pebble-build/out/
@@ -796,7 +796,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: pebble-*
           merge-multiple: true
@@ -840,7 +840,7 @@ jobs:
           TYPESENSE_WORK: ${{ runner.temp }}/typesense-build
         run: sh scripts/typesense-build.sh "${{ needs.check.outputs.typesense_version }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: typesense-${{ matrix.platform }}
           path: ${{ runner.temp }}/typesense-build/out/
@@ -864,7 +864,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: typesense-*
           merge-multiple: true
@@ -913,7 +913,7 @@ jobs:
           ZSTD_WORK: ${{ runner.temp }}/zstd-build
         run: sh scripts/zstd-build.sh "${{ needs.check.outputs.zstd_version }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zstd-${{ matrix.platform }}
           path: ${{ runner.temp }}/zstd-build/out/
@@ -937,7 +937,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: zstd-*
           merge-multiple: true
@@ -989,7 +989,7 @@ jobs:
             "${{ needs.check.outputs.libgit2_ver }}" \
             "${{ needs.check.outputs.libgit2_ssh2 }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: libgit2-${{ matrix.platform }}
           path: ${{ runner.temp }}/libgit2-build/out/
@@ -1015,7 +1015,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: libgit2-*
           merge-multiple: true
@@ -1066,7 +1066,7 @@ jobs:
           PW_BROWSERS_PLATFORM: ${{ matrix.platform }}
         run: sh scripts/playwright-browsers-repack.sh "${{ needs.check.outputs.playwright_browsers_version }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-browsers-${{ matrix.platform }}
           path: ${{ runner.temp }}/pw-browsers-work/out/
@@ -1090,7 +1090,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: playwright-browsers-*
           merge-multiple: true
@@ -1138,7 +1138,7 @@ jobs:
           PW_DEPS_PLATFORM: ${{ matrix.platform }}
         run: sh scripts/playwright-deps-repack.sh "${{ needs.check.outputs.playwright_deps_version }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-deps-${{ matrix.platform }}
           path: ${{ runner.temp }}/pw-deps-work/out/
@@ -1162,7 +1162,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: playwright-deps-*
           merge-multiple: true
@@ -1222,7 +1222,7 @@ jobs:
           "${{ runner.temp }}/cft-work/out/upstream-info-${{ matrix.platform }}.env"
       - name: Upload build artifacts
         if: steps.repack.outputs.present == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chrome-for-testing-${{ matrix.version }}-${{ matrix.platform }}
           path: ${{ runner.temp }}/cft-work/out/
@@ -1249,7 +1249,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: chrome-for-testing-${{ matrix.version }}-*
           merge-multiple: true
@@ -1317,7 +1317,7 @@ jobs:
           /opt/sqlite/bin/sqlite3 --version
           [ "$(/opt/sqlite/bin/sqlite3 :memory: 'SELECT sqlite_version()')" = "$VERSION" ]
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sqlite-${{ matrix.platform }}
           path: ${{ runner.temp }}/sqlite-build/out/
@@ -1341,13 +1341,13 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: sqlite-linux-*
           merge-multiple: true
           path: assets
       - name: Download macOS build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sqlite-darwin-arm64
           path: assets
@@ -1398,7 +1398,7 @@ jobs:
           SQLITE_VEC_PLATFORMS: ${{ matrix.platform }}
         run: sh scripts/sqlite-vec-repack.sh "${{ needs.check.outputs.sqlite_vec_version }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sqlite-vec-${{ matrix.platform }}
           path: ${{ runner.temp }}/sqlite-vec-work/out/
@@ -1422,7 +1422,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: sqlite-vec-*
           merge-multiple: true
@@ -1476,7 +1476,7 @@ jobs:
           LLAMA_EMBEDDING_PLATFORMS: ${{ matrix.platform }}
         run: sh scripts/llama-embedding-repack.sh "${{ needs.check.outputs.llama_embedding_version }}" "${{ needs.check.outputs.llama_embedding_upstream }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: llama-embedding-${{ matrix.platform }}
           path: ${{ runner.temp }}/llama-embedding-work/out/
@@ -1501,7 +1501,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: llama-embedding-*
           merge-multiple: true
@@ -1546,7 +1546,7 @@ jobs:
           MYSQL_WORK: ${{ runner.temp }}/mysql-repack
         run: sh scripts/mysql-repack.sh "${{ needs.check.outputs.mysql_version }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mysql-${{ matrix.platform }}
           path: ${{ runner.temp }}/mysql-repack/out/
@@ -1570,7 +1570,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: mysql-*
           merge-multiple: true
@@ -1611,7 +1611,7 @@ jobs:
           K3S_WORK: ${{ runner.temp }}/k3s-work
         run: sh scripts/k3s-mirror.sh "${{ matrix.version }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: k3s-${{ matrix.version }}
           path: ${{ runner.temp }}/k3s-work/out/
@@ -1638,7 +1638,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: k3s-${{ matrix.version }}
           path: assets
@@ -1683,7 +1683,7 @@ jobs:
           mv "${{ runner.temp }}/k3s-system-work/out/release-info.env"
           "${{ runner.temp }}/k3s-system-work/out/upstream-info-${{ matrix.name }}.env"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: k3s-system-${{ matrix.version }}-${{ matrix.name }}
           path: ${{ runner.temp }}/k3s-system-work/out/
@@ -1710,7 +1710,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: k3s-system-${{ matrix.version }}-*
           merge-multiple: true
@@ -1780,7 +1780,7 @@ jobs:
           sh scripts/flatcar-mirror.sh "${{ needs.check.outputs.flatcar_version }}"
           "${{ matrix.arch }}" "${{ matrix.file }}" "${{ matrix.kind }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flatcar-${{ needs.check.outputs.flatcar_version }}-${{ matrix.kind }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/flatcar-work/out/
@@ -1804,7 +1804,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: flatcar-${{ needs.check.outputs.flatcar_version }}-*
           merge-multiple: true
@@ -1854,7 +1854,7 @@ jobs:
             "${{ needs.check.outputs.flatcar_zfs_sysext_flatcar }}" \
             "${{ needs.check.outputs.flatcar_zfs_sysext_zfs }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zfs-sysext-${{ matrix.platform }}
           path: ${{ runner.temp }}/flatcar-zfs-work/out/
@@ -1880,7 +1880,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: zfs-sysext-*
           merge-multiple: true
@@ -1936,7 +1936,7 @@ jobs:
           CI_TOOLS_WORK: ${{ runner.temp }}/ci-tools-work
         run: sh scripts/tool-repack.sh "${{ matrix.name }}" "${{ matrix.tag }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tool-${{ matrix.name }}
           path: ${{ runner.temp }}/ci-tools-work/out/
@@ -1962,7 +1962,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tool-${{ matrix.name }}
           path: assets
@@ -2014,7 +2014,7 @@ jobs:
           PULUMI_PLUGIN_WORK: ${{ runner.temp }}/pulumi-plugin-work
         run: sh scripts/pulumi-plugin-repack.sh "${{ matrix.name }}" "${{ matrix.version }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pulumi-plugin-${{ matrix.name }}-${{ matrix.platform }}
           path: ${{ runner.temp }}/pulumi-plugin-work/out/
@@ -2040,7 +2040,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: pulumi-plugin-${{ matrix.name }}-*
           merge-multiple: true
@@ -2090,7 +2090,7 @@ jobs:
           OCI_WORK: ${{ runner.temp }}/oci-mirror
         run: sh scripts/oci-mirror.sh "${{ matrix.name }}" "${{ matrix.ref }}"
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oci-${{ matrix.name }}-${{ matrix.version }}
           path: ${{ runner.temp }}/oci-mirror/out/
@@ -2116,7 +2116,7 @@ jobs:
         with:
           show-progress: false
       - name: Download build artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: oci-${{ matrix.name }}-${{ matrix.version }}
           path: assets
@@ -2157,7 +2157,7 @@ jobs:
         with:
           show-progress: false
       - name: Download resolved stacks
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: stacks
           path: assets

@@ -425,7 +425,8 @@ a feature-unavailable diagnostic. An AOT CLI rejection alone could be caused by
 bundler removal, so the recipe also reads the executable's embedded feature
 metadata using the exact source's own feature model and reader. It builds a
 no-removal baseline and requires the final removed indices to equal that
-baseline plus precisely the requested groups. JIT, interpreter, transpiler, package
+baseline plus the requested groups (and, when `aot` is removed, the
+`compiled-code` runtime-operation features). JIT, interpreter, transpiler, package
 manager, both SQLite features, hot reload and process.execve must be retained.
 `spawn` is explicitly allowed to preserve `--watch`/`--hot` and subprocesses;
 `InternalForTesting` is removed when the selected bundler group includes it.
