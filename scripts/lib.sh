@@ -245,11 +245,13 @@ ensure_cmds() {
 }
 
 setup_cpu_baseline() {
+	CPU_BASELINE_RUST_FEATURES=
 	case "$1:${2:-}" in
 	linux-x64:)
-		CPU_BASELINE=x86-64-v3
-		CPU_BASELINE_FLAGS="-march=x86-64-v3 -mtune=generic"
+		CPU_BASELINE=x86-64-v3+pclmul+aes
+		CPU_BASELINE_FLAGS="-march=x86-64-v3 -mpclmul -maes -mtune=generic"
 		CPU_BASELINE_RUST_CPU=x86-64-v3
+		CPU_BASELINE_RUST_FEATURES=+pclmulqdq,+aes
 		;;
 	linux-arm64:)
 		CPU_BASELINE=armv8-a
@@ -268,7 +270,7 @@ setup_cpu_baseline() {
 	esac
 	CFLAGS="${CFLAGS:--O3} $CPU_BASELINE_FLAGS"
 	CXXFLAGS="${CXXFLAGS:--O3} $CPU_BASELINE_FLAGS"
-	export CPU_BASELINE CPU_BASELINE_FLAGS CPU_BASELINE_RUST_CPU CFLAGS CXXFLAGS
+	export CPU_BASELINE CPU_BASELINE_FLAGS CPU_BASELINE_RUST_CPU CPU_BASELINE_RUST_FEATURES CFLAGS CXXFLAGS
 }
 
 # install_pinned_mold — install a mold release new enough to parse GCC 16's

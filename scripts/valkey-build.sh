@@ -52,7 +52,11 @@ tar -xzf "$work/valkey.tar.gz" -C "$prefix" --strip-components=1
 bloom_url="https://github.com/valkey-io/valkey-bloom/archive/refs/tags/${bloom_version}.tar.gz"
 fetch "$bloom_url" "$work/bloom.tar.gz" "${BLOOM_UPSTREAM_SHA256:-}"
 tar -xzf "$work/bloom.tar.gz" -C "$work"
-RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-cpu=$CPU_BASELINE_RUST_CPU -C link-arg=-fuse-ld=mold" \
+rust_flags="-C target-cpu=$CPU_BASELINE_RUST_CPU"
+if [ -n "$CPU_BASELINE_RUST_FEATURES" ]; then
+	rust_flags="$rust_flags -C target-feature=$CPU_BASELINE_RUST_FEATURES"
+fi
+RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$rust_flags -C link-arg=-fuse-ld=mold" \
 	cargo build --release --manifest-path "$work/valkey-bloom-${bloom_version}/Cargo.toml"
 cp "$work/valkey-bloom-${bloom_version}/target/release/libvalkey_bloom.so" "$prefix/modules/"
 
@@ -83,7 +87,7 @@ trap - EXIT INT TERM
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
 	echo "server-source=$valkey_url (official noble build)"
-	echo "bloom-build=cargo release target-cpu=$CPU_BASELINE_RUST_CPU linker=mold"
+	echo "bloom-build=cargo release target-cpu=$CPU_BASELINE_RUST_CPU target-features=${CPU_BASELINE_RUST_FEATURES:-none} linker=mold"
 	echo "upstream-checksums:"
 	cat "$UPSTREAM_SHA_LOG"
 	true
