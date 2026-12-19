@@ -1,0 +1,513 @@
+diff --git a/scripts/build.ts b/scripts/build.ts
+index 76a41f16a..e3a5a20d2 100644
+--- a/scripts/build.ts
++++ b/scripts/build.ts
+@@ -444,6 +444,7 @@ const configFlags: { [K in keyof Required<PartialConfig>]: ConfigFlagKind<NonNul
+   mode: "string",
+   lto: "boolean",
+   trimmable: "boolean",
++  macosLld: "boolean",
+   jit: "boolean",
+   relr: "boolean",
+   pgoGenerate: "string",
+diff --git a/scripts/build/config.ts b/scripts/build/config.ts
+index 5afad82fd..335b67ed5 100644
+--- a/scripts/build/config.ts
++++ b/scripts/build/config.ts
+@@ -138,6 +138,8 @@ export interface Config {
+    * trim table into it. `bun build --compile --trim` needs that table in the bun it copies. Costs a second link.
+    */
+   trimmable: boolean;
++  /** Explicit native macOS release link with LLVM ld64.lld; keeps the selected Xcode SDK. */
++  macosLld: boolean;
+   /**
+    * Default true. Off compiles JavaScriptCore without its JIT tiers (Baseline, DFG, FTL, WebAssembly's BBQ and OMG plans,
+    * RegExp code made at run time): JavaScript, RegExps and WebAssembly that arrive at run time are interpreted. Programs
+@@ -467,6 +469,7 @@ export interface PartialConfig {
+   mode?: Mode;
+   lto?: boolean;
+   trimmable?: boolean;
++  macosLld?: boolean;
+   jit?: boolean;
+   relr?: boolean;
+   pgoGenerate?: string;
+@@ -1090,6 +1093,12 @@ export function resolveConfig(partial: PartialConfig, toolchain: Toolchain): Con
+     esbuild,
+   } = resolveBase(partial, host, os, arch, toolchain);
+ 
++  const macosLld = partial.macosLld ?? false;
++  if (macosLld) {
++    assert(darwin && host.os === "darwin", "macosLld requires a native macOS host and target");
++    assert(buildType === "Release" && !asan, "macosLld requires a Release build without ASAN");
++  }
++
+   const unix = linux || darwin || freebsd;
+   const x64 = arch === "x64";
+   const arm64 = arch === "aarch64";
+@@ -1455,32 +1464,37 @@ export function resolveConfig(partial: PartialConfig, toolchain: Toolchain): Con
+   // The deployment target defaults to the CI floor (the SDK itself can be
+   // newer; only `-mmacosx-version-min` decides what the binary runs on).
+   let ld64StripSwap: { ld: string; strip: string } | undefined;
+-  if (darwinCross) {
+-    if (webkit === "local") {
++  if (darwinCross || macosLld) {
++    if (darwinCross && webkit === "local") {
+       throw new BuildError("Cross-compiling for macOS requires the prebuilt WebKit", {
+         hint: "Drop --webkit=local or build on a macOS host.",
+       });
+     }
+     crossTarget = `${arm64 ? "arm64" : "x86_64"}-apple-macosx`;
+-    osxDeploymentTarget = partial.osxDeploymentTarget ?? MIN_OSX_DEPLOYMENT_TARGET;
+-    osxSysroot = resolveMacosSdkPath(partial.macosSdk, cacheDir, cwd);
++    // Native LLD deliberately keeps detectMacosSdk's selected Apple SDK and
++    // deployment floor. Only a genuine non-Darwin cross build resolves an SDK
++    // through the cross-build cache/download path.
++    if (darwinCross) {
++      osxDeploymentTarget = partial.osxDeploymentTarget ?? MIN_OSX_DEPLOYMENT_TARGET;
++      osxSysroot = resolveMacosSdkPath(partial.macosSdk, cacheDir, cwd);
++    }
+     if (toolchain.ld64Lld === undefined) {
+-      throw new BuildError("Cross-compiling for macOS requires ld64.lld (lld's Mach-O port)", {
++      throw new BuildError("macOS LLD linking requires ld64.lld (lld's Mach-O port)", {
+         hint: "Install lld for the same LLVM version as clang: apt install lld-23 (or equivalent).",
+       });
+     }
+     if (toolchain.llvmStrip === undefined) {
+-      throw new BuildError("Cross-compiling for macOS requires llvm-strip (GNU strip can't read Mach-O)", {
++      throw new BuildError("macOS LLD linking requires llvm-strip (GNU strip can't read Mach-O)", {
+         hint: "Install llvm for the same version as clang: apt install llvm-23 (or equivalent).",
+       });
+     }
+     if (toolchain.clangResourceDir === undefined) {
+-      throw new BuildError("Cross-compiling for macOS requires clang's resource directory", {
++      throw new BuildError("macOS LLD linking requires clang's resource directory", {
+         hint: "`clang -print-resource-dir` failed — is the discovered clang runnable?",
+       });
+     }
+     if (toolchain.dsymutil === undefined) {
+-      throw new BuildError("Cross-compiling for macOS requires LLVM dsymutil", {
++      throw new BuildError("macOS LLD linking requires LLVM dsymutil", {
+         hint: "Install llvm for the same version as clang: apt install llvm-23 (or equivalent).",
+       });
+     }
+@@ -1524,6 +1538,7 @@ export function resolveConfig(partial: PartialConfig, toolchain: Toolchain): Con
+       !valgrind &&
+       linksWithLld({ darwin, crossTarget }) &&
+       host.os !== "windows",
++    macosLld,
+     relr: partial.relr ?? false,
+     pgoGenerate,
+     pgoUse,
+@@ -1874,7 +1889,8 @@ export function bunExeName(cfg: Config): string {
+ }
+ 
+ /**
+- * An lld does the link: every one but a native macOS link, which goes through Apple's ld. That linker takes none of
++ * An lld does the link: every one but a default native macOS link, which goes through Apple's ld.
++ * Explicit macosLld links carry a target triple to reuse the Darwin LLD layout/signing rules. Apple's linker takes none of
+  * lld's LTO-level or ICF options (it runs clang's libLTO at its default level and has no ICF), so flags.ts states
+  * those only where this holds. Lives here (not flags.ts) because `trimmable` is resolved from it.
+  */
+diff --git a/scripts/build/flags.ts b/scripts/build/flags.ts
+index e18966971..d2bc5ecb5 100644
+--- a/scripts/build/flags.ts
++++ b/scripts/build/flags.ts
+@@ -995,6 +995,15 @@ export const defines: Flag[] = [
+ // ═══════════════════════════════════════════════════════════════════════════
+ 
+ export const linkerFlags: Flag[] = [
++  {
++    flag: () => {
++      const jobs = process.env.BUN_CUSTOM_LINK_JOBS ?? "2";
++      if (!/^[1-9][0-9]*$/.test(jobs)) throw new Error("BUN_CUSTOM_LINK_JOBS must be positive");
++      return [`-Wl,--threads=${jobs}`, `-Wl,--thinlto-jobs=${jobs}`];
++    },
++    when: c => c.lto && (c.linux || (c.darwin && linksWithLld(c))),
++    desc: "Bound custom-runtime linker concurrency on memory-limited builders",
++  },
+   // ─── Sanitizers ───
+   {
+     flag: "-fsanitize=address",
+diff --git a/scripts/build/tools.ts b/scripts/build/tools.ts
+index 2383ea9b9..81c1dc682 100644
+--- a/scripts/build/tools.ts
++++ b/scripts/build/tools.ts
+@@ -616,11 +616,12 @@ export function resolveLlvmToolchain(
+   }
+ 
+   // ld64.lld: lld's Mach-O port. Only used when a non-darwin host
+-  // cross-compiles FOR darwin (resolveConfig swaps it in as cfg.ld); the
++  // cross-compiles FOR darwin or a native Mac explicitly opts in via macosLld
++  // (resolveConfig swaps it in as cfg.ld); the
+   // target isn't known here, so resolve it opportunistically — it ships in
+   // the same LLVM install as ld.lld, and the lookup is a handful of stats.
+   let ld64Lld: string | undefined;
+-  if (os !== "darwin" && os !== "windows") {
++  if (os !== "windows") {
+     ld64Lld = findLlvmTool("ld64.lld", paths, os, { checkVersion: false, required: false })?.path;
+   }
+ 
+diff --git a/src/runtime/cli/mod.rs b/src/runtime/cli/mod.rs
+index 46061b6c3..19db767d2 100644
+--- a/src/runtime/cli/mod.rs
++++ b/src/runtime/cli/mod.rs
+@@ -987,7 +987,9 @@ pub(crate) mod command {
+ 
+         // bun build --compile entry point
+         if !bun_core::env_var::feature_flag::BUN_BE_BUN::get().unwrap_or(false) {
+-            if let Some(graph) = bun_standalone_graph::Graph::from_executable() {
++            if let Some(graph) = bun_standalone_graph::Graph::from_executable_if(
++                crate::cli::startup_options::register_standalone_graph,
++            ) {
+                 // Never taken for a plain `bun` binary; ~2 KB of argv-splice
+                 // and ctx-setup code lives behind this cold call.
+                 return boot_standalone(graph?, uninit);
+diff --git a/src/runtime/cli/startup_options.rs b/src/runtime/cli/startup_options.rs
+index e20297ea6..dc0244d2c 100644
+--- a/src/runtime/cli/startup_options.rs
++++ b/src/runtime/cli/startup_options.rs
+@@ -501,11 +501,42 @@ fn build_of_this_executable() -> Option<BuildRecord> {
+     })
+ }
+ 
++static REUSABLE_RUNTIME: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
++
++/// The recipe deliberately marks a reusable runtime in embedded metadata, not
++/// in argv or the environment. Detect it before registering any placeholder
++/// graph or initializing a VM, so clean-environment subprocesses retain IPC.
++pub(crate) fn register_standalone_graph(graph: &bun_standalone_graph::Graph) -> bool {
++    if graph.compile_exec_argv != b"--bun-custom-reusable-runtime-v1" {
++        return true;
++    }
++    if graph.compiled_program.is_some()
++        || is_removed(Feature::Tools)
++        || !bun_removable_features::can_run_uncompiled_code()
++    {
++        bun_core::err_generic!(
++            "Reusable runtime requires the CLI and interpreter, and cannot contain an AOT program"
++        );
++        Global::exit(1);
++    }
++    REUSABLE_RUNTIME.store(true, core::sync::atomic::Ordering::Relaxed);
++    false
++}
++
+ fn obstacle_in_this_executable(requirement: RuntimeRequirement) -> Option<Obstacle> {
++    // A reusable runtime may deliberately omit optional APIs. Running new code
++    // needs the interpreter and loaders; removed APIs retain their own guards.
++    let as_runtime = REUSABLE_RUNTIME.load(core::sync::atomic::Ordering::Relaxed)
++        || bun_core::env_var::feature_flag::BUN_BE_BUN::get().unwrap_or(false);
+     find_obstacle(
+         requirement,
+         build_of_this_executable(),
+-        RuntimeRequirement::is_available,
++        |requirement| match requirement {
++            RuntimeRequirement::RuntimeCode if as_runtime => {
++                bun_removable_features::can_run_uncompiled_code()
++            }
++            _ => requirement.is_available(),
++        },
+     )
+ }
+ 
+diff --git a/src/standalone_graph/StandaloneModuleGraph.rs b/src/standalone_graph/StandaloneModuleGraph.rs
+index eceb06974..1b7871709 100644
+--- a/src/standalone_graph/StandaloneModuleGraph.rs
++++ b/src/standalone_graph/StandaloneModuleGraph.rs
+@@ -3429,6 +3429,14 @@ pub fn to_executable(
+ impl StandaloneModuleGraph {
+     /// Loads the embedded graph and sets it globally. `Option` is outermost so that plain `bun` tests one tag.
+     pub fn from_executable() -> Option<crate::Result<&'static StandaloneModuleGraph>> {
++        Self::from_executable_if(|_| true)
++    }
++
++    /// Inspect this executable's graph before registration. A reusable runtime
++    /// can decline its placeholder graph without changing descriptor-loaded images.
++    pub fn from_executable_if(
++        register: impl FnOnce(&StandaloneModuleGraph) -> bool,
++    ) -> Option<crate::Result<&'static StandaloneModuleGraph>> {
+         #[cfg(target_os = "macos")]
+         let data = macho::get_data();
+         #[cfg(windows)]
+@@ -3444,7 +3452,7 @@ impl StandaloneModuleGraph {
+         )))]
+         let data: Option<(*mut u8, usize)> = None;
+         let (base, len) = data?;
+-        Self::from_payload(base, len, None).transpose()
++        Self::from_payload_if(base, len, None, register).transpose()
+     }
+ 
+     /// For an executable that can run nothing but its embedded program, and found none.
+@@ -3471,11 +3479,23 @@ impl StandaloneModuleGraph {
+         base: *mut u8,
+         len: usize,
+         payload_file: Option<ImageFile>,
++    ) -> crate::Result<Option<&'static StandaloneModuleGraph>> {
++        Self::from_payload_if(base, len, payload_file, |_| true)
++    }
++
++    fn from_payload_if(
++        base: *mut u8,
++        len: usize,
++        payload_file: Option<ImageFile>,
++        register: impl FnOnce(&StandaloneModuleGraph) -> bool,
+     ) -> crate::Result<Option<&'static StandaloneModuleGraph>> {
+         let Some(offsets) = Self::read_offsets(base, len) else {
+             return Ok(None);
+         };
+         let graph = Self::from_bytes(base, len, offsets, payload_file)?;
++        if !register(&graph) {
++            return Ok(None);
++        }
+         let graph = INSTANCE.get_or_init(|| graph);
+         graph.prefetch_startup_pages();
+         Ok(Some(graph))
+diff --git a/test/bundler/compile-trim-runtime-refused-options.test.ts b/test/bundler/compile-trim-runtime-refused-options.test.ts
+index 7212a68dd..54940db9b 100644
+--- a/test/bundler/compile-trim-runtime-refused-options.test.ts
++++ b/test/bundler/compile-trim-runtime-refused-options.test.ts
+@@ -1,6 +1,7 @@
+ // Options at startup and --trim. With --aot, every option in each of its forms: compile-trim-bun-options.test.ts.
+ import { describe, expect, test } from "bun:test";
+-import { bunEnv, bunExe } from "harness";
++import { bunEnv, bunExe, tempDir } from "harness";
++import { join } from "node:path";
+ import { unsupported } from "../aot/harness/compiler";
+ import { run } from "../aot/harness/run";
+ import { sharedBuilds, type Build } from "../aot/harness/shared-builds";
+@@ -28,6 +29,81 @@ const { folder, build, buildWith } = sharedBuilds("compile-trim-runtime-options"
+ });
+ 
+ const wasRemoved = "can't be used with this executable because --trim removed the feature it needs";
++
++test.skipIf(!canTrim).each(["environment", "metadata"])(
++  "reusable runtime keeps CLI eval and IPC with optional APIs removed (%s)",
++  async mode => {
++    using dir = tempDir("trim-reusable-cli", {
++      "entry.ts": 'throw new Error("The placeholder must not run");',
++      "child.ts": `
++        if (!process.connected || typeof process.send !== "function") throw new Error("IPC missing");
++        process.on("message", value => { process.send(value); process.disconnect(); });
++        process.send("ready");
++      `,
++    });
++    const root = String(dir);
++    const outfile = join(root, "arbitrary-runtime-name");
++    const result = await Bun.build({
++      entrypoints: [join(root, "entry.ts")],
++      compile: {
++        outfile,
++        execArgv: mode === "metadata" ? ["--bun-custom-reusable-runtime-v1"] : [],
++        autoloadPackageJson: true,
++        autoloadTsconfig: true,
++        autoloadBunfig: true,
++        autoloadDotenv: true,
++        trim: { allow: ["cli", "spawn"], remove: ["aot", "lint", "fmt", "bundler"] },
++      },
++    });
++    expect(result.success).toBe(true);
++    const env = mode === "metadata" ? {} : { ...bunEnv, BUN_BE_BUN: "1" };
++    const cases = [["-e", "console.log(21 * 2)"], ["-p", "21 * 2"]];
++    if (mode === "metadata") cases.push(["-e", `
++      import { fork } from "node:child_process";
++      const child = fork("./child.ts", [], { env: {}, stdio: ["ignore", "ignore", "inherit", "ipc"] });
++      let received = false;
++      const timer = setTimeout(() => { child.kill(); throw new Error("IPC timeout"); }, 5000);
++      child.on("message", value => {
++        if (value === "ready") child.send(42);
++        else if (value === 42) { received = true; console.log(value); }
++        else throw new Error("Unexpected IPC message");
++      });
++      child.on("exit", code => { clearTimeout(timer); if (code !== 0 || !received) throw new Error("IPC failed"); });
++      child.on("error", error => { clearTimeout(timer); throw error; });
++    `]);
++    for (const args of cases) {
++      await using child = Bun.spawn({
++        cmd: [outfile, ...args], cwd: root, env, stdout: "pipe", stderr: "pipe",
++      });
++      const [stdout, stderr, exitCode] = await Promise.all([
++        child.stdout.text(), child.stderr.text(), child.exited,
++      ]);
++      expect({ stdout, stderr, exitCode }).toEqual({ stdout: "42\n", stderr: "", exitCode: 0 });
++    }
++  },
++);
++
++test.skipIf(!canTrim)("reusable runtime marker does not change unmarked compiled applications", async () => {
++  using dir = tempDir("trim-ordinary-cli", {
++    "entry.ts": 'console.log(JSON.stringify(process.argv.slice(2)));',
++  });
++  const root = String(dir);
++  const outfile = join(root, "ordinary-app");
++  const result = await Bun.build({
++    entrypoints: [join(root, "entry.ts")],
++    compile: { outfile, trim: { allow: ["cli", "spawn"], remove: ["aot", "lint", "fmt", "bundler"] } },
++  });
++  expect(result.success).toBe(true);
++  for (const args of [["--version"], ["-p", "21 * 2"], ["--bun-custom-reusable-runtime-v1"]]) {
++    await using child = Bun.spawn({
++      cmd: [outfile, ...args], cwd: root, env: {}, stdout: "pipe", stderr: "pipe",
++    });
++    const [stdout, stderr, exitCode] = await Promise.all([
++      child.stdout.text(), child.stderr.text(), child.exited,
++    ]);
++    expect({ stdout, stderr, exitCode }).toEqual({ stdout: JSON.stringify(args) + "\n", stderr: "", exitCode: 0 });
++  }
++});
+ const hasNoCommandLine =
+   "can't be used with this executable because it doesn't include the Bun command line. Run bun instead";
+ const needNothing = [
+diff --git a/test/internal/build-cli-config-flags.test.ts b/test/internal/build-cli-config-flags.test.ts
+index afc33927e..5f6ea96ed 100644
+--- a/test/internal/build-cli-config-flags.test.ts
++++ b/test/internal/build-cli-config-flags.test.ts
+@@ -48,6 +48,7 @@ test.concurrent("every spelling of a field is accepted", async () => {
+     "--nodejsV8Version=13.6.233.10",
+     "--android-api-level=28",
+     "--lto=off",
++    "--macos-lld=on",
+     "--help",
+   );
+   expect(stderr).toStartWith("Usage: bun scripts/build.ts");
+diff --git a/test/internal/macos-cross-config.test.ts b/test/internal/macos-cross-config.test.ts
+index 08ee74a9f..344435322 100644
+--- a/test/internal/macos-cross-config.test.ts
++++ b/test/internal/macos-cross-config.test.ts
+@@ -9,7 +9,7 @@
+  */
+ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+ import { bunEnv, bunExe, isMacOS, isWindows, tempDir } from "harness";
+-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
++import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+ import * as os from "node:os";
+ import { join, relative } from "node:path";
+ 
+@@ -67,6 +67,128 @@ function resolveDarwin(partial: PartialConfig = {}, toolchain = mockToolchain())
+   return resolveConfig({ os: "darwin", arch: "aarch64", buildType: "Release", ...partial }, toolchain);
+ }
+ 
++describe("explicit native macOS LLD", () => {
++  test.skipIf(process.platform !== "linux")("mocked native Mac configuration selects LLD without an SDK or Mac execution", async () => {
++    // Isolated process: node:os caches the real platform, so changing
++    // process.platform alone does not change detectHost(). Mock only its host
++    // identity accessors; all SDK selection and flag logic remains real.
++    using dir = tempDir("mock-native-macos-lld", {
++      "bin/xcode-select": '#!/bin/sh\nprintf "%s\\n" "$MOCK_DEVELOPER_DIR"\n',
++      "bin/xcrun": '#!/bin/sh\ncase "$*" in *--show-sdk-path*) printf "%s\\n" "$MOCK_SDK_PATH" ;; *--show-sdk-version*) printf "15.0\\n" ;; *) exit 1 ;; esac\n',
++      "fake-sdk/NOT_AN_SDK": "Configuration fixture only; no Apple SDK contents.\n",
++    });
++    const root = String(dir);
++    for (const tool of ["xcode-select", "xcrun"]) chmodSync(join(root, "bin", tool), 0o755);
++    const configPath = join(import.meta.dirname, "../../scripts/build/config.ts");
++    const flagsPath = join(import.meta.dirname, "../../scripts/build/flags.ts");
++    const shimsPath = join(import.meta.dirname, "../../scripts/build/shims.ts");
++    const code = `
++      import assert from "node:assert/strict";
++      import { mock } from "bun:test";
++      const os = await import("node:os");
++      Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
++      mock.module("node:os", () => ({ ...os, platform: () => process.platform, arch: () => process.arch }));
++      const { resolveConfig } = await import(${JSON.stringify(configPath)});
++      const { computeFlags } = await import(${JSON.stringify(flagsPath)});
++      const { machoPostlinkCommand } = await import(${JSON.stringify(shimsPath)});
++      const toolchain = ${JSON.stringify(mockToolchain())};
++      for (const arch of ["aarch64", "x64"]) {
++        Object.defineProperty(process, "arch", { value: arch === "aarch64" ? "arm64" : "x64", configurable: true });
++        const base = { os: "darwin", arch, ci: true, buildType: "Release", trimmable: true };
++        const native = resolveConfig(base, toolchain);
++        const cfg = resolveConfig({ ...base, macosLld: true }, toolchain);
++        assert.equal(cfg.host.os, "darwin");
++        assert.equal(cfg.osxSysroot, process.env.MOCK_SDK_PATH);
++        assert.equal(cfg.osxSysroot, native.osxSysroot);
++        assert.equal(cfg.osxDeploymentTarget, "13.0");
++        assert.equal(cfg.crossTarget, arch === "aarch64" ? "arm64-apple-macosx" : "x86_64-apple-macosx");
++        assert.equal(cfg.ld, toolchain.ld64Lld);
++        assert.equal(cfg.strip, toolchain.llvmStrip);
++        assert.equal(cfg.trimmable, true);
++        assert.equal(native.crossTarget, undefined);
++        assert.equal(native.trimmable, false);
++        const flags = computeFlags(cfg).ldflags;
++        assert(flags.includes("--ld-path=" + cfg.ld));
++        assert(!flags.includes("-Wl,-ld_new"));
++        assert(flags.includes("-Wl,-rename_segment,__DATA_DIRTY,__DATA"));
++        assert.equal(flags.includes("-Wl,-adhoc_codesign"), arch === "aarch64");
++        assert.equal(flags.includes("-Wl,-sectalign,__BUN,__bun,0x1000"), arch === "x64");
++        assert(machoPostlinkCommand(cfg).includes("macho-postlink"));
++        assert(machoPostlinkCommand(cfg).includes("--stack-size="));
++        assert.equal(machoPostlinkCommand(cfg).includes("--entitlements="), arch === "aarch64");
++        assert.equal(machoPostlinkCommand(native), "");
++        assert.throws(() => resolveConfig({ ...base, macosLld: true, asan: true }, toolchain), /without ASAN/);
++        assert.throws(() => resolveConfig({ ...base, macosLld: true }, { ...toolchain, ld64Lld: undefined }), /ld64\\.lld/);
++      }
++      console.log("mocked native Mac configuration passed for arm64 and x64");
++    `;
++    await using child = Bun.spawn({
++      cmd: [bunExe(), "-e", code],
++      env: {
++        ...bunEnv,
++        PATH: `${join(root, "bin")}:${bunEnv.PATH ?? process.env.PATH ?? ""}`,
++        DEVELOPER_DIR: undefined,
++        MOCK_DEVELOPER_DIR: join(root, "fake-developer"),
++        MOCK_SDK_PATH: join(root, "fake-sdk"),
++      },
++      stdout: "pipe", stderr: "pipe",
++    });
++    const [stdout, stderr, exitCode] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
++    expect({ stdout, stderr, exitCode }).toEqual({
++      stdout: "mocked native Mac configuration passed for arm64 and x64\n", stderr: "", exitCode: 0,
++    });
++  });
++
++  test.skipIf(isMacOS)("rejects non-Mac hosts instead of taking the SDK download path", () => {
++    expect(() => resolveDarwin({ macosLld: true })).toThrow("macosLld requires a native macOS host and target");
++  });
++
++  test.skipIf(!isMacOS)("requires a Mac target and non-ASAN Release build", () => {
++    expect(() => resolveDarwin({ macosLld: true, os: "linux" })).toThrow("macosLld requires a native macOS host and target");
++    expect(() => resolveDarwin({ macosLld: true, buildType: "Debug", asan: false })).toThrow("Release build without ASAN");
++    expect(() => resolveDarwin({ macosLld: true, asan: true })).toThrow("Release build without ASAN");
++  });
++
++  test.skipIf(!isMacOS).each(["aarch64", "x64"] as const)(
++    "%s opts into the complete LLD layout/signing path and retains the native SDK",
++    arch => {
++      const native = resolveDarwin({ arch, ci: true });
++      const cfg = resolveDarwin({ arch, ci: true, macosLld: true, trimmable: true });
++      expect(native.macosLld).toBe(false);
++      expect(native.crossTarget).toBeUndefined();
++      expect(cfg.macosLld).toBe(true);
++      expect(cfg.crossTarget).toBe(arch === "aarch64" ? "arm64-apple-macosx" : "x86_64-apple-macosx");
++      expect(cfg.osxSysroot).toBe(native.osxSysroot);
++      expect(cfg.osxDeploymentTarget).toBe(native.osxDeploymentTarget);
++      expect(cfg.osxDeploymentTarget).toBe("13.0");
++      expect(cfg.ld).toBe("/fake/llvm/bin/ld64.lld");
++      expect(cfg.strip).toBe("/fake/llvm/bin/llvm-strip");
++      expect(cfg.trimmable).toBe(true);
++      const flags = computeFlags(cfg);
++      expect(flags.ldflags).toContain(`--ld-path=${cfg.ld}`);
++      expect(flags.ldflags).not.toContain("-Wl,-ld_new");
++      expect(flags.ldflags).toContain("-Wl,-rename_segment,__DATA_DIRTY,__DATA");
++      expect(flags.ldflags.includes("-Wl,-adhoc_codesign")).toBe(arch === "aarch64");
++      expect(flags.ldflags.includes("-Wl,-sectalign,__BUN,__bun,0x1000")).toBe(arch === "x64");
++      expect(machoPostlinkCommand(cfg)).toContain("macho-postlink");
++      expect(machoPostlinkCommand(cfg)).toContain(`--stack-size=${DARWIN_STACK_SIZE}`);
++      expect(machoPostlinkCommand(cfg).includes("--entitlements=")).toBe(arch === "aarch64");
++      expect(computeFlags(native).ldflags).toContain("-Wl,-ld_new");
++      expect(machoPostlinkCommand(native)).toBe("");
++    },
++  );
++
++  test.skipIf(!isMacOS)("requires each LLD tool and preserves deployment-target overrides", () => {
++    for (const [tool, diagnostic] of [
++      ["ld64Lld", "ld64.lld"], ["llvmStrip", "llvm-strip"],
++      ["clangResourceDir", "resource directory"], ["dsymutil", "dsymutil"],
++    ] as const) {
++      expect(() => resolveDarwin({ macosLld: true }, mockToolchain({ [tool]: undefined }))).toThrow(diagnostic);
++    }
++    expect(resolveDarwin({ macosLld: true, osxDeploymentTarget: "14.0" }).osxDeploymentTarget).toBe("14.0");
++  });
++});
++
+ describe.skipIf(isMacOS)("macOS cross-compile config (non-darwin host)", () => {
+   test("darwin target resolves to a cross-compile with ld64.lld and llvm-strip", () => {
+     const cfg = resolveDarwin();

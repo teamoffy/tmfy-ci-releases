@@ -45,7 +45,7 @@ class Platforms(unittest.TestCase):
             "postgres": ("POSTGRES", ["1"] * 4), "valkey": ("VALKEY", ["1", "1"]),
             "pebble": ("PEBBLE", ["1"]), "clickhouse": ("CLICKHOUSE", ["1"]),
             "typesense": ("TYPESENSE", ["1"]), "sqlite": ("SQLITE", ["3.54.1"]),
-            "mysql": ("MYSQL", ["1"]), "chrome-for-testing": ("CFT", ["1"]),
+            "mysql": ("MYSQL", ["1"]), "bun-source": ("BUN", ["1.5.0"]), "chrome-for-testing": ("CFT", ["1"]),
             "playwright-browsers": ("PW_BROWSERS", ["1"]),
         }
         for product, (prefix, args) in products.items():
@@ -78,6 +78,18 @@ class Platforms(unittest.TestCase):
         result = subprocess.run(["sh", "-ec", '. "$1"; native_platform', "sh", str(SCRIPTS / "lib.sh")],
                                 env=self.env, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
+
+    def test_bun_source_rejects_intel_mac_before_side_effects(self):
+        self.host("Darwin", "x86_64")
+        for script, args in (("bun-source-build.sh", ["1.5.0", "prepare"]),
+                             ("bun-source-bootstrap.sh", [])):
+            with self.subTest(script=script):
+                work = self.root / "bun-work"
+                result = self.run_script(script, args, BUN_WORK=str(work), BUN_PLATFORM="darwin-x64")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("unsupported native host", result.stderr)
+                self.assertNotIn("unexpected-tool", result.stderr)
+                self.assertFalse(work.exists())
 
     @unittest.skipUnless(Path("/etc/os-release").exists(), "requires a Linux distro")
     def test_playwright_deps_rejects_wrong_distro_or_arch_label(self):

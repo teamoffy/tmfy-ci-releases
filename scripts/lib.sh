@@ -70,6 +70,126 @@ fetch_flatcar() {
 # ncpu — processor count for parallel builds.
 ncpu() { getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4; }
 
+# pg_version_key <version> — comparable key for a PostgreSQL X.Y version; a
+# bare major means X.0 (its lower bound).
+pg_version_key() {
+	printf '%s\n' "$1" | awk -F. '{ printf "%.0f\n", $1 * 10000 + (NF > 1 ? $2 : 0) + 0 }'
+}
+
+# pg_version_max_key <version> — comparable upper-bound key for a PostgreSQL
+# version; a bare major caps every minor of that major (X.9999).
+pg_version_max_key() {
+	printf '%s\n' "$1" | awk -F. '{ printf "%.0f\n", $1 * 10000 + (NF > 1 ? $2 : 9999) + 0 }'
+}
+
+# timescaledb_pg_bounds — read timescaledb .github/ci_settings.py from stdin.
+# Prints "MIN MAX" for the Linux-tested major lines named in PG_LATEST, using
+# each line's EARLIEST/LATEST bounds. That file is the upstream declaration of
+# the oldest buildable and newest supported PostgreSQL per major (e.g. 2.32.0
+# caps PG 18 at 18.6; 2.32.1+ allows 18.7). PG<N>_LATEST_WIN is Windows-only.
+timescaledb_pg_bounds() {
+	awk '
+	function key(v, a) {
+		split(v, a, ".")
+		return a[1] * 10000 + (2 in a ? a[2] : 0)
+	}
+	/^PG[0-9]+_EARLIEST[[:space:]]*=[[:space:]]*"[0-9]+\.[0-9]+"/ {
+		line = $0
+		sub(/^PG/, "", line)
+		major = line
+		sub(/_.*/, "", major)
+		v = $0
+		sub(/^[^"]*"/, "", v)
+		sub(/".*/, "", v)
+		earliest[major] = v
+		next
+	}
+	/^PG[0-9]+_LATEST[[:space:]]*=[[:space:]]*"[0-9]+\.[0-9]+"/ {
+		line = $0
+		sub(/^PG/, "", line)
+		major = line
+		sub(/_.*/, "", major)
+		v = $0
+		sub(/^[^"]*"/, "", v)
+		sub(/".*/, "", v)
+		latest[major] = v
+		next
+	}
+	/^PG_LATEST[[:space:]]*=/ {
+		declared = $0
+	}
+	END {
+		if (declared != "") {
+			n = split(declared, tokens, /[^A-Za-z0-9_]+/)
+			for (i = 1; i <= n; i++) {
+				if (tokens[i] !~ /^PG[0-9]+_LATEST$/) continue
+				major = tokens[i]
+				sub(/^PG/, "", major)
+				sub(/_LATEST$/, "", major)
+				if (major in latest) use[major] = 1
+			}
+		} else {
+			for (major in latest) use[major] = 1
+		}
+		min = ""
+		max = ""
+		for (major in use) {
+			if (major in earliest) {
+				v = earliest[major]
+				if (min == "" || key(v) < key(min)) min = v
+			}
+			v = latest[major]
+			if (max == "" || key(v) > key(max)) max = v
+		}
+		if (min == "" || max == "") exit 1
+		print min, max
+	}'
+}
+
+# pgvector_pg_bounds — read pgvector README.md from stdin. Its install line
+# declares the minimum major ("supports Postgres 15+"); pgvector has no upper
+# bound. Prints "MIN -" where "-" means unbounded above.
+pgvector_pg_bounds() {
+	awk '
+		match($0, /supports Postgres [0-9]+\+/) {
+			v = substr($0, RSTART, RLENGTH)
+			sub(/^supports Postgres /, "", v)
+			sub(/\+$/, "", v)
+			print v ".0 -"
+			found = 1
+			exit
+		}
+		END { if (!found) exit 1 }
+	'
+}
+
+# vchord_pg_bounds — read PGSTY vchord release asset names from stdin. A PG
+# major is supported when both Linux zips (x86_64 and aarch64) exist, which is
+# exactly what postgres-build.sh consumes. Prints "MIN MAX" as bare majors so
+# every minor of that major is allowed.
+vchord_pg_bounds() {
+	_vpb_majors=$(awk '
+		/^postgresql-[0-9]+-vchord_.*_(x86_64|aarch64)-linux-gnu\.zip$/ {
+			line = $0
+			sub(/^postgresql-/, "", line)
+			major = line
+			sub(/-.*/, "", major)
+			if ($0 ~ /_x86_64-linux-gnu\.zip$/) arch = "x86_64"
+			else arch = "aarch64"
+			seen[major SUBSEP arch] = 1
+			majors[major] = 1
+		}
+		END {
+			for (major in majors) {
+				if ((major SUBSEP "x86_64") in seen && (major SUBSEP "aarch64") in seen) print major + 0
+			}
+		}' | sort -n)
+	[ -n "$_vpb_majors" ] || return 1
+	printf '%s %s\n' \
+		"$(printf '%s\n' "$_vpb_majors" | head -1)" \
+		"$(printf '%s\n' "$_vpb_majors" | tail -1)"
+}
+
 # Drafts (including cancelled first uploads) are not available to consumers.
 published_release_tags() {
 	gh api "repos/$1/releases?per_page=100" --paginate \
@@ -125,11 +245,13 @@ ensure_cmds() {
 }
 
 setup_cpu_baseline() {
+	CPU_BASELINE_RUST_FEATURES=
 	case "$1:${2:-}" in
 	linux-x64:)
-		CPU_BASELINE=x86-64-v3
-		CPU_BASELINE_FLAGS="-march=x86-64-v3 -mtune=generic"
+		CPU_BASELINE=x86-64-v3+pclmul+aes
+		CPU_BASELINE_FLAGS="-march=x86-64-v3 -mpclmul -maes -mtune=generic"
 		CPU_BASELINE_RUST_CPU=x86-64-v3
+		CPU_BASELINE_RUST_FEATURES=+pclmulqdq,+aes
 		;;
 	linux-arm64:)
 		CPU_BASELINE=armv8-a
@@ -148,7 +270,7 @@ setup_cpu_baseline() {
 	esac
 	CFLAGS="${CFLAGS:--O3} $CPU_BASELINE_FLAGS"
 	CXXFLAGS="${CXXFLAGS:--O3} $CPU_BASELINE_FLAGS"
-	export CPU_BASELINE CPU_BASELINE_FLAGS CPU_BASELINE_RUST_CPU CFLAGS CXXFLAGS
+	export CPU_BASELINE CPU_BASELINE_FLAGS CPU_BASELINE_RUST_CPU CPU_BASELINE_RUST_FEATURES CFLAGS CXXFLAGS
 }
 
 # install_pinned_mold — install a mold release new enough to parse GCC 16's

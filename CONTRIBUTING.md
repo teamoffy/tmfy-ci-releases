@@ -83,11 +83,19 @@ gh workflow run release.yml -f product=flatcar-zfs-sysext -f version=4593.2.5/2.
 gh workflow run release.yml -f product=kubectl -f version=v1.36.4
 ```
 
-PostgreSQL is pinned to 18.x — major bumps need a new VectorChord release
-archive target, so bump them deliberately via a forced version. The Teamoffy
-CI action currently pins `18.7-timescale2.32.3-pgvector1.0.0-vchord1.5.0`;
-rebuild that exact combo with `product=postgres` and
-`version=18.7/2.32.3/1.0.0/1.5.0` when upstream has moved.
+PostgreSQL automatic resolution is addon-first: timescaledb's
+`.github/ci_settings.py` per-major `EARLIEST`/`LATEST` bounds, pgvector's
+declared minimum Postgres major, and VectorChord's published PG-major Linux
+zip assets define the compatible range, and `check.sh` picks the newest
+PostgreSQL release inside it (still respecting the 12h bake-in window). An
+addon's maximum major or minor therefore caps PostgreSQL instead of always
+tracking latest; when the addon starts supporting a newer PostgreSQL major or
+minor, the next run advances the combo. A forced `product=postgres` with an
+explicit `version=pg/ts/vec/vchord` bypasses that resolution so an existing
+combo can still be rebuilt. The Teamoffy CI action currently pins
+`18.7-timescale2.32.3-pgvector1.0.0-vchord1.5.0`; rebuild that exact combo
+with `product=postgres` and `version=18.7/2.32.3/1.0.0/1.5.0` when upstream
+has moved.
 
 ## Scripts
 
@@ -207,7 +215,7 @@ rebuild that exact combo with `product=postgres` and
   because the deb set only fits that release. Takes `PW_DEPS_WORK`,
   `PW_DEPS_PLATFORM`.
 - `<product>-build.sh <version>...` — build, smoke-test, and pack one product.
-  The mirrors use `*-repack.sh` instead (`bun-repack.sh`, `openjdk-repack.sh`,
+  The mirrors use `*-repack.sh` instead (`openjdk-repack.sh`,
   `mysql-repack.sh`, `sqlite-vec-repack.sh`, `llama-embedding-repack.sh`,
   `playwright-browsers-repack.sh`):
   they verify upstream checksums where published and re-archive rather than
@@ -241,15 +249,16 @@ GH_TOKEN=$(gh auth token) GITHUB_REPOSITORY=teamoffy/tmfy-ci-releases \
 What runs where:
 
 The supported target set is `linux-x64`, `linux-arm64`, and `darwin-arm64`;
-products publish only their documented subset. Source builders, browser repackers,
+products publish only their documented subset. Bun uses upstream's
+`linux-aarch64` and `darwin-aarch64` names. Source builders, browser repackers,
 and Linux service repackers reject a target that differs from the host before
 downloading or building. Playwright's dependency bundle also checks the host
 Ubuntu version against its asset label. Cross-platform archive-only repacks
 (OpenJDK, CI tools, and Pulumi plugins) may run on a different host.
 
 - **Published macOS targets** — aws-lc, zlib-ng, zstd, and sqlite build natively on
-  macOS with their smoke tests included. Bun repacks and verifies upstream's
-  Linux and macOS zips on the Linux runner; sqlite-vec and llama-embedding
+  macOS with their smoke tests included. Bun source builds run on three matching native
+  runners, with LLVM LLD on macOS (see below); sqlite-vec and llama-embedding
   repack upstream's binaries on each platform's native runner so their smoke
   tests load `vec0` and run `llama-cli`. playwright-browsers runs playwright's
   installer on each platform's native runner (a Linux leg must be ubuntu-26.04
@@ -283,6 +292,8 @@ Local checks:
 shellcheck scripts/*.sh && actionlint
 python3 scripts/platform-test.py
 python3 scripts/release-test.py
+sh scripts/bun-source-test.sh
+bun test scripts/bun-source-mach-metadata.test.ts
 ```
 
 (`ubuntu-26.04*` runner labels are registered in `.github/actionlint.yaml`
@@ -306,3 +317,163 @@ without duplicating base kernel modules. The offline test uses fixtures;
 booting the target Flatcar release and checking coexistence with other kernel
 module extensions remain necessary integration checks. Another extension's
 indexes can still override these files according to sysext overlay ordering.
+
+
+## Bun source builds
+
+Bun is built natively from source. `check.sh` resolves the latest stable
+GitHub release with the scheduled 12-hour bake-in window. No branch tip,
+`master`, or `canary` tag is used implicitly. Stable sources must support
+trimmable builds and apply the reviewed CLI patch cleanly; unsupported
+releases fail clearly rather than publishing an untrimmed binary or secretly
+switching to development. Review and update the patch when upstream changes.
+
+For a development source, explicitly dispatch:
+
+```sh
+gh workflow run release.yml -f product=bun \
+  -f bun_development_commit=9749a871ac9f4fec0bc51eea60116890314e5e37 \
+  -f bun_remove=aot,lint,fmt,bundler
+```
+
+This command triggers CI and publication; reviewing/downloading this patch
+alone does neither. The development input is accepted only for manual
+`product=bun` dispatches. `version` still identifies the stable release selected
+by the normal resolver; the explicit development SHA replaces its source ref.
+An empty development input means `bun-v<version>`, including when `version` is
+omitted and the latest stable version is resolved. Supported removals are any
+comma-separated subset of `aot,lint,fmt,bundler`, or `none`. Names are validated,
+deduplicated and put in canonical order. Removing SQLite, package management,
+the interpreter, or the transpiler is not supported by this recipe.
+
+Custom releases use a separate namespace from official mirrors:
+
+- Stable: `bun-custom/v<version>-<canonical-removal-profile>-r3`
+- Development: `bun-custom/dev-<full-commit>-<canonical-removal-profile>-r3`
+
+The profile is part of the tag, so different removals do not overwrite each
+other. The `r3` suffix is a recipe revision; bump it when changing source patches
+or packaging behavior. `bun-custom/` releases are not currently pruned by
+`prune-releases.sh`.
+
+### Native build and installation
+
+The workflow builds and tests on three matching native runners:
+
+- Linux x64: `ubuntu-26.04`.
+- Linux ARM64: `ubuntu-26.04-arm`.
+- macOS ARM64: `macos-26`.
+
+The bundled source patch adds explicit `--macos-lld=on` support while preserving
+native `xcrun` SDK discovery. macOS builds pass that flag and
+`--osx-deployment-target=13.0`; LLVM `ld64.lld` supplies the trimming-compatible
+link instead of Apple's default linker. The macOS toolchain installs the official Homebrew LLVM and separate LLD
+formulas, preferring `@23` when available and validating both installed versions
+as 23.1.x. Bootstrap combines their tools in a local tool directory without
+changing the Homebrew installations. The SDK comes from the native Mac
+runner's existing Xcode installation. This recipe does not fetch an Apple SDK,
+accept Apple terms, or build macOS on Linux. Host/target mismatches fail before
+compilation. No x64 baseline, musl or Windows build is implied.
+
+Native Linux and macOS checks are mandatory release gates; existing stock
+mirror binaries are never substituted for source-built targets. Source
+compilation is heavy: it downloads LLVM/Rust/WebKit and native dependencies. CI
+uses two compile/link jobs on Linux and one on macOS, with a three-hour timeout
+per platform (upstream Bun allows one hour per build on larger build agents).
+Hosted runner disk, memory and time limits may still require a larger native
+runner. All three platform builds
+must pass before release publication; an untested platform is never marked
+as verified based on a Linux test.
+
+`bun-source-build.sh <version> prepare` fetches the exact source tag or explicit
+commit, checks trimmable support and cleanly applies
+`scripts/patches/bun-runtime-cli.patch`. It records the tracked source diff and
+requires the same diff before and after native compilation. Changing or removing
+the applied patch fails the build; untracked generated outputs are allowed.
+`bun-source-bootstrap.sh` prepares the
+native toolchain and writes `$BUN_WORK/toolchain.env`. The build phase then runs the upstream
+release build with `--trimmable=on` and explicit `--canary=on` for development
+or `--canary=off` for stable. CI checkout SHA variables are cleared for the build
+so `GIT_SHA` describes Bun, not this recipe repository. The new executable must
+report that exact source commit via `Bun.revision` before trimming. The recipe
+runs five focused upstream test files with that freshly built full executable
+before trimming: `build-cli-config-flags`, `macos-cross-config`,
+`build-trimmable-config`, `compile-trim-runtime-refused-options` and the
+macOS FFI `mh-execute-header` regression. On native
+Mac runners the real Mac-specific configuration tests run rather than skip.
+Any failure stops packaging. It then uses that executable to compile
+a guarded placeholder with `allow: ["cli", "spawn"]` and the requested removals, and packages the
+trimmed native executable as `bun-<platform>/bun`. An invalid trim-feature probe
+must fail, detecting runtimes that silently ignore the trim option.
+
+The source patch recognizes only an explicit embedded
+`--bun-custom-reusable-runtime-v1` marker before compiled application startup
+and enters the native runtime CLI. Ordinary compiled programs are unchanged.
+The marker also narrows runtime-code requirements to interpreter/transpiler
+without bypassing each removed API's own guard. Both baseline and requested
+trim builds embed that marker. There is no JavaScript re-exec fallback, shell
+launcher or user environment requirement: `bun` is the actual native ELF/Mach-O executable,
+including when reached through a symlink or launched as `process.execPath`.
+
+Smoke tests run against both the staged and re-extracted binary: symlink
+invocation, clean-environment subprocesses and inherited/clean-environment fork
+IPC, Worker messages and actual `--hot` file-edit reruns with bounded waits and
+process cleanup, a 200,000-call arithmetic hot loop, plain `Bun.serve` with local fetch, a `bun:test` assertion, normal JS,
+TypeScript, in-memory SQLite create/insert/query, offline local-file dependency
+installation and package scripts. Each selected removed command must fail with
+a feature-unavailable diagnostic. An AOT CLI rejection alone could be caused by
+bundler removal, so the recipe also reads the executable's embedded feature
+metadata using the exact source's own feature model and reader. It builds a
+no-removal baseline and requires the final removed indices to equal that
+baseline plus precisely the requested groups. JIT, interpreter, transpiler, package
+manager, both SQLite features, hot reload and process.execve must be retained.
+`spawn` is explicitly allowed to preserve `--watch`/`--hot` and subprocesses;
+`InternalForTesting` is removed when the selected bundler group includes it.
+Provenance JSON records the source reference,
+full commit, source-patch SHA-256, runtime version/revision, feature list and
+binary sizes, actual embedded feature metadata, host glibc and the highest
+GLIBC symbol version required by Linux ELF binaries. macOS provenance instead
+records Mach-O architecture/deployment target/SDK version and verifies the
+final trimmed binary still declares macOS 13.0.0 and an 18 MiB `LC_MAIN` stack. Native identity and
+signature policy are checked before packaging and after re-extraction: ARM64 macOS requires a valid signature. Packaged macOS smoke also compiles and loads a
+tiny dylib referencing `_mh_execute_header`, checking both retained FFI and the
+LLD export-trie regression. Each platform's provenance is stamped only
+after its smoke suite passes. Release assembly requires all three native passes
+and matching source/patch/profile identity. Provenance is embedded and uploaded
+per platform. Archive checksums
+are produced through the existing `pack.sh` and `publish-release.sh` flow.
+
+Local use (downloads and compiles source, but does not publish):
+
+```sh
+export BUN_WORK="$PWD/.bun-source-work"
+export BUN_REMOVE=aot,lint,fmt,bundler
+sh scripts/bun-source-build.sh 1.5.0 prepare
+# Native macOS: install LLVM 23.1.x and archive prerequisites as in release.yml;
+# Xcode and its SDK must already be installed and selected with xcode-select.
+sh scripts/bun-source-bootstrap.sh
+sh scripts/bun-source-build.sh 1.5.0 build
+```
+
+`BUN_BUILD_JOBS` controls native compilation parallelism (default two).
+`BUN_CUSTOM_LINK_JOBS` separately limits Linux LLD threads and ThinLTO jobs;
+it defaults to `BUN_BUILD_JOBS` and is recorded in provenance. The patched
+upstream linker flags apply both `--threads` and `--thinlto-jobs` where supported. This bounds
+concurrency, not total memory: the final link can still require substantial RAM
+and hosted runner limits may require a larger native runner. `BUN_BOOTSTRAP_BUN`
+selects the bootstrap runtime; `BUN_SOURCE_BUN` overrides the expected newly
+built binary path for a different upstream output layout. Neither skips native
+compilation. Use a fresh `BUN_WORK` for another source reference. Run offline
+recipe checks with `sh scripts/bun-source-test.sh`.
+
+
+### Linux runtime compatibility
+
+This recipe uses the native hosted runner's Linux headers and libraries. It
+**does not provision upstream Bun's older glibc sysroot**, so it does not promise
+the official release's older Linux compatibility. The packaged provenance
+records `hostGlibc`, all `glibcSymbolVersions`, and
+`highestRequiredGlibcSymbolVersion` measured with readelf. That highest symbol
+version is a necessary libc requirement, not proof of compatibility with every
+distribution providing it. Runtime smoke tests cover the native build host; use
+matching/newer hosts or separately validate the intended deployment image.
