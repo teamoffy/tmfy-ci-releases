@@ -26,7 +26,7 @@ targets, and other Linux architectures are outside this mirror's scope.
 | bun | [oven-sh/bun](https://github.com/oven-sh/bun) | linux-x64, linux-aarch64, darwin-x64, darwin-aarch64 | `bun-<platform>/` |
 | openjdk | [Eclipse Temurin (Adoptium)](https://adoptium.net/) GA builds via the v3 API | linux-x64, linux-arm64, darwin-arm64 | `home/` (the JDK home) |
 | zlib-ng | [zlib-ng/zlib-ng](https://github.com/zlib-ng/zlib-ng) | linux-x64, linux-arm64, darwin-arm64 | `/opt/zlib-ng` |
-| postgres | PostgreSQL 18.x + timescaledb + pgvector + [PGSTY vchord](https://github.com/pgsty/vchord) | linux-x64, linux-arm64 | `/opt/postgresql` |
+| postgres | PostgreSQL (latest within addon compatibility) + timescaledb + pgvector + [PGSTY vchord](https://github.com/pgsty/vchord) | linux-x64, linux-arm64 | `/opt/postgresql` |
 | mysql | [MySQL](https://github.com/mysql/mysql-server) latest LTS "Linux - Generic" repack | linux-x64, linux-arm64 | `/opt/mysql` |
 | valkey | [valkey](https://github.com/valkey-io/valkey) + valkey-bloom | linux-x64, linux-arm64 | `/opt/valkey` |
 | clickhouse | [ClickHouse](https://github.com/ClickHouse/ClickHouse) LTS tags | linux-x64, linux-arm64 | `/opt/clickhouse` |
@@ -50,7 +50,15 @@ targets, and other Linux architectures are outside this mirror's scope.
 Version tracking:
 
 - **postgres** is a four-component combo (`<pg>-timescale<ts>-pgvector<vec>-vchord<vc>`),
-  with VectorChord tracked from [pgsty/vchord](https://github.com/pgsty/vchord);
+  with VectorChord tracked from [pgsty/vchord](https://github.com/pgsty/vchord).
+  Addons resolve first and bound PostgreSQL: timescaledb's
+  `.github/ci_settings.py` supplies per-major `EARLIEST`/`LATEST` bounds,
+  pgvector's README supplies its minimum major, and VectorChord's release
+  assets must include both Linux architecture zips for the PG major. The
+  newest PostgreSQL release inside that shared range wins, so an addon's
+  maximum major or minor holds the server back (for example, timescaledb
+  2.32.0 caps PG 18 at 18.6 until 2.32.1+ supports 18.7) instead of always
+  taking latest. A forced `pg/ts/vec/vchord` version bypasses this resolution.
   **valkey** is `<server>-bloom<bloom>`; **libgit2** is `<libgit2>-libssh2-<ssh2>`
   (the bundled SSH provider).
 - valkey and pgvector publish no binary GitHub releases, so their git tags are

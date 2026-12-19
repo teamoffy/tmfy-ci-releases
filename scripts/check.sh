@@ -573,7 +573,13 @@ fi
 decide zlib-ng "$(force_or zlib-ng "$(latest_gh zlib-ng/zlib-ng 's/^v//')")"
 
 # ------------------------------------------------------------------ postgres
-# PG majors need a matching VectorChord release archive; bump via forced version.
+# Resolve addons first, then choose PostgreSQL inside every addon's supported
+# range. timescaledb's ci_settings.py declares per-major EARLIEST/LATEST
+# bounds, pgvector's README declares its minimum major, and VectorChord's
+# release assets must carry both Linux zips for the PG major. An addon's max
+# major or minor therefore caps PostgreSQL (e.g. timescaledb 2.32.0 caps PG
+# 18 at 18.6, while 2.32.1+ allows 18.7). Forced pg/ts/vec/vchord combos
+# bypass constraint resolution so existing releases can still be rebuilt.
 if [ "$force_product" = postgres ] && [ -n "$force_version" ]; then
 	slashes=$(printf '%s' "$force_version" | tr -cd '/' | wc -c | tr -d ' ')
 	if [ "$slashes" != 3 ]; then
@@ -587,15 +593,6 @@ if [ "$force_product" = postgres ] && [ -n "$force_version" ]; then
 	vec=${rest%%/*}
 	vchord=${rest##*/}
 else
-	# The source index dates every v18.x directory (Apache listing format).
-	pg=$(curl -fsSL https://ftp.postgresql.org/pub/source/ |
-		grep -oE 'v18\.[0-9]+/</a> +[0-9]{2}-[A-Za-z]{3}-[0-9]{4} [0-9]{2}:[0-9]{2}' |
-		while read -r _pg_ver _pg_d _pg_t; do
-			_pg_e=$(to_epoch "$_pg_d $_pg_t") || continue
-			[ -n "$_pg_e" ] && [ "$_pg_e" -le "$release_cutoff" ] || continue
-			_pg_ver=${_pg_ver%/</a>}
-			printf '%s\n' "${_pg_ver#v}"
-		done | sort -uV | tail -1)
 	ts=$(latest_gh timescale/timescaledb 's/^v//')
 	# pgvector publishes tags but no GitHub releases.
 	vec=$(latest_tag pgvector/pgvector 'refs/tags/v*' \
@@ -603,6 +600,96 @@ else
 	# PGSTY's fork ships newer PG-major zip builds than supervc-stack/VectorChord
 	# (the renamed TensorChord repo, still on 1.1.x).
 	vchord=$(latest_gh pgsty/vchord 's/^v//')
+	[ -n "$ts" ] && [ -n "$vec" ] && [ -n "$vchord" ] || {
+		echo "check.sh: unresolved postgres addon(s): ts='$ts' vec='$vec' vchord='$vchord'" >&2
+		exit 1
+	}
+
+	ts_settings=$(curl -fsSL --retry 3 --max-time 30 \
+		"https://raw.githubusercontent.com/timescale/timescaledb/${ts}/.github/ci_settings.py") || {
+		echo "check.sh: cannot read timescaledb $ts ci_settings.py" >&2
+		exit 1
+	}
+	ts_bounds=$(printf '%s\n' "$ts_settings" | timescaledb_pg_bounds) || {
+		echo "check.sh: cannot determine PostgreSQL bounds from timescaledb $ts" >&2
+		exit 1
+	}
+	vec_readme=$(curl -fsSL --retry 3 --max-time 30 \
+		"https://raw.githubusercontent.com/pgvector/pgvector/v${vec}/README.md") || {
+		echo "check.sh: cannot read pgvector $vec README.md" >&2
+		exit 1
+	}
+	vec_bounds=$(printf '%s\n' "$vec_readme" | pgvector_pg_bounds) || {
+		echo "check.sh: cannot determine PostgreSQL bounds from pgvector $vec" >&2
+		exit 1
+	}
+	vchord_assets=$(gh api "repos/pgsty/vchord/releases/tags/$vchord" \
+		--jq '.assets[].name') || {
+		echo "check.sh: cannot list vchord $vchord release assets" >&2
+		exit 1
+	}
+	vchord_bounds=$(printf '%s\n' "$vchord_assets" | vchord_pg_bounds) || {
+		echo "check.sh: vchord $vchord has no PostgreSQL Linux zips for both architectures" >&2
+		exit 1
+	}
+
+	pg_min=
+	pg_max=
+	# shellcheck disable=SC2086 # each parser emits two whitespace-separated bounds
+	for _pg_range in "$ts_bounds" "$vec_bounds" "$vchord_bounds"; do
+		set -- $_pg_range
+		_pg_amin=$1
+		_pg_amax=$2
+		[ -n "$_pg_amin" ] || {
+			echo "check.sh: empty PostgreSQL lower bound from addon" >&2
+			exit 1
+		}
+		_pg_amin_key=$(pg_version_key "$_pg_amin")
+		if [ -z "$pg_min" ] ||
+			[ "$_pg_amin_key" -gt "$(pg_version_key "$pg_min")" ]; then
+			pg_min=$_pg_amin
+		fi
+		if [ "$_pg_amax" != - ] && [ -n "$_pg_amax" ]; then
+			_pg_amax_key=$(pg_version_max_key "$_pg_amax")
+			if [ -z "$pg_max" ] ||
+				[ "$_pg_amax_key" -lt "$(pg_version_max_key "$pg_max")" ]; then
+				pg_max=$_pg_amax
+			fi
+		fi
+	done
+	pg_min_key=$(pg_version_key "$pg_min")
+	if [ -n "$pg_max" ]; then
+		pg_max_key=$(pg_version_max_key "$pg_max")
+	else
+		pg_max_key=999999999
+	fi
+	if [ "$pg_min_key" -gt "$pg_max_key" ]; then
+		echo "check.sh: postgres addons have no overlapping PostgreSQL support (min $pg_min, max ${pg_max:-none}; ts=$ts vec=$vec vchord=$vchord)" >&2
+		exit 1
+	fi
+
+	postgres_index=$(curl -fsSL --retry 3 --max-time 30 \
+		https://ftp.postgresql.org/pub/source/) || {
+		echo "check.sh: cannot fetch PostgreSQL source index" >&2
+		exit 1
+	}
+	# Stable source directories only (vX.Y; rc/beta directories don't match).
+	# Apply the bake-in cutoff and addon bounds before picking the newest.
+	pg=$(printf '%s\n' "$postgres_index" |
+		grep -oE 'v[0-9]+\.[0-9]+/</a> +[0-9]{2}-[A-Za-z]{3}-[0-9]{4} [0-9]{2}:[0-9]{2}' |
+		while read -r _pg_ver _pg_d _pg_t; do
+			_pg_e=$(to_epoch "$_pg_d $_pg_t") || continue
+			[ -n "$_pg_e" ] && [ "$_pg_e" -le "$release_cutoff" ] || continue
+			_pg_ver=${_pg_ver%/</a>}
+			_pg_v=${_pg_ver#v}
+			_pg_k=$(pg_version_key "$_pg_v")
+			[ "$_pg_k" -ge "$pg_min_key" ] && [ "$_pg_k" -le "$pg_max_key" ] || continue
+			printf '%s\n' "$_pg_v"
+		done | sort -uV | tail -1)
+	[ -n "$pg" ] || {
+		echo "check.sh: no PostgreSQL release satisfies addon range $pg_min..${pg_max:-any} (ts=$ts vec=$vec vchord=$vchord)" >&2
+		exit 1
+	}
 fi
 [ -n "$pg" ] && [ -n "$ts" ] && [ -n "$vec" ] && [ -n "$vchord" ] || {
 	echo "check.sh: unresolved postgres component(s): pg='$pg' ts='$ts' vec='$vec' vchord='$vchord'" >&2

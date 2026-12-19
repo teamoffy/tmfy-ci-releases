@@ -83,11 +83,19 @@ gh workflow run release.yml -f product=flatcar-zfs-sysext -f version=4593.2.5/2.
 gh workflow run release.yml -f product=kubectl -f version=v1.36.4
 ```
 
-PostgreSQL is pinned to 18.x — major bumps need a new VectorChord release
-archive target, so bump them deliberately via a forced version. The Teamoffy
-CI action currently pins `18.7-timescale2.32.3-pgvector1.0.0-vchord1.5.0`;
-rebuild that exact combo with `product=postgres` and
-`version=18.7/2.32.3/1.0.0/1.5.0` when upstream has moved.
+PostgreSQL automatic resolution is addon-first: timescaledb's
+`.github/ci_settings.py` per-major `EARLIEST`/`LATEST` bounds, pgvector's
+declared minimum Postgres major, and VectorChord's published PG-major Linux
+zip assets define the compatible range, and `check.sh` picks the newest
+PostgreSQL release inside it (still respecting the 12h bake-in window). An
+addon's maximum major or minor therefore caps PostgreSQL instead of always
+tracking latest; when the addon starts supporting a newer PostgreSQL major or
+minor, the next run advances the combo. A forced `product=postgres` with an
+explicit `version=pg/ts/vec/vchord` bypasses that resolution so an existing
+combo can still be rebuilt. The Teamoffy CI action currently pins
+`18.7-timescale2.32.3-pgvector1.0.0-vchord1.5.0`; rebuild that exact combo
+with `product=postgres` and `version=18.7/2.32.3/1.0.0/1.5.0` when upstream
+has moved.
 
 ## Scripts
 
