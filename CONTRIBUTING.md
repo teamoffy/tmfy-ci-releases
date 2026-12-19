@@ -383,7 +383,8 @@ Full native builds have not been rerun for this adapted recipe; see
 existing stock mirror binaries are never substituted for source-built targets.
 Source compilation is substantially heavier than the former ZIP mirror:
 it downloads LLVM/Rust/WebKit and native dependencies. CI uses two compile/link
-jobs on Linux and one on macOS, with up to six hours per platform. Hosted runner disk, memory
+jobs on Linux and one on macOS, with a three-hour timeout per platform (upstream
+Bun allows one hour per build on larger build agents). Hosted runner disk, memory
 and time limits may still require a larger native runner. All three platform builds
 must pass before release publication; an untested platform is never marked
 as verified based on a Linux test.
