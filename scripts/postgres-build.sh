@@ -142,6 +142,7 @@ fi
 	echo "version=${pg_version}-timescale${ts_version}-pgvector${vec_version}-vchord${vchord_version}"
 	echo "platform=$platform"
 	echo "cpu-baseline=$CPU_BASELINE"
+	echo "linker=$("$MOLD_LINKER" --version)"
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
 	echo "configure=--with-icu --with-openssl (plus contrib/pgcrypto, contrib/pg_stat_statements)"

@@ -34,9 +34,9 @@ mkdir -p "$prefix/modules" "$out"
 UPSTREAM_SHA_LOG="$work/upstream-sha256s.txt"
 : >"$UPSTREAM_SHA_LOG"
 
-# cargo builds the bloom module; build-essential gives rustc a C linker.
+# cargo builds the Bloom module. Bindgen loads libclang for the module headers.
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends build-essential cargo zstd
+sudo apt-get install -y --no-install-recommends build-essential cargo libclang-dev zstd
 setup_linux_toolchain
 
 # Official server binaries — the "noble" builds on download.valkey.io.
@@ -84,6 +84,7 @@ trap - EXIT INT TERM
 	echo "version=${valkey_version}-bloom${bloom_version}"
 	echo "platform=$platform"
 	echo "cpu-baseline=$CPU_BASELINE"
+	echo "linker=$("$MOLD_LINKER" --version)"
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
 	echo "server-source=$valkey_url (official noble build)"

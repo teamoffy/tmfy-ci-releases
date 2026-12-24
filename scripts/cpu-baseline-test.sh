@@ -103,15 +103,26 @@ if [ "$host_platform" = darwin-arm64 ]; then
 		compile_probe
 fi
 
-if [ "$host_platform" = linux-x64 ] || [ "$host_platform" = linux-arm64 ]; then
-	# GCC 16 ships a libatomic_asneeded.so linker script that mold 2.40 cannot
-	# parse. Link a real program so the pinned release mold is exercised.
-	setup_linux_toolchain
-	linker_probe=$(mktemp -d)
-	# shellcheck disable=SC2086
-	printf '%s\n' 'int main(void) { return 0; }' |
-		"${CC:-cc}" $CFLAGS $LDFLAGS -x c - -o "$linker_probe/probe"
-	"$linker_probe/probe"
-	rm -rf "$linker_probe"
+case "$host_platform" in
+linux-*) setup_linux_toolchain ;;
+darwin-*) setup_macos_toolchain ;;
+esac
+# Exercise GCC 16's libatomic_asneeded.so script on Linux and Mach-O signing
+# on macOS. The compiler must report the exact linker selected by the recipe.
+linker_probe=$(mktemp -d)
+trap 'rm -rf "$linker_probe"' EXIT
+# shellcheck disable=SC2086
+if ! printf '%s\n' 'int main(void) { return 0; }' |
+	"${CC:-cc}" $CFLAGS $LDFLAGS -Wl,-v -x c - -o "$linker_probe/probe" >"$linker_probe/link.log" 2>&1; then
+	cat "$linker_probe/link.log" >&2
+	exit 1
+fi
+grep -Fx "$("$MOLD_LINKER" --version)" "$linker_probe/link.log" || {
+	cat "$linker_probe/link.log" >&2
+	exit 1
+}
+"$linker_probe/probe"
+if [ "$host_platform" = darwin-arm64 ]; then
+	codesign --verify --strict "$linker_probe/probe"
 fi
 printf '%s\n' 'CPU baseline checks passed'

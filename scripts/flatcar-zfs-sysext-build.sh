@@ -76,6 +76,7 @@ fi
 # nspawn leaves root-owned files behind; a leftover work dir needs sudo.
 sudo rm -rf "$work"
 mkdir -p "$out"
+install_pinned_mold
 export UPSTREAM_SHA_LOG="$work/upstream-sha256.txt"
 : >"$UPSTREAM_SHA_LOG"
 cp "$script_dir/build-module-indexes.sh" "$work/build-module-indexes.sh"
@@ -106,6 +107,7 @@ cat >"$work/build-inner.sh" <<'INNER'
 #!/bin/sh
 set -eu
 ZFS_VERSION="${ZFS_VERSION:?}"
+export PATH="/mnt/mold:$PATH"
 
 set -- /lib/modules/*
 KVER="${1##*/}"
@@ -116,13 +118,18 @@ KVER="${1##*/}"
 }
 echo "==> building OpenZFS ${ZFS_VERSION} against kernel ${KVER}"
 
-cd /tmp
+# The developer container's /tmp is a size-limited tmpfs. Compile and stage
+# on the host-backed work volume so the kernel and user-space builds fit.
+export TMPDIR=/mnt/work/tmp
+mkdir -p "$TMPDIR"
+cd /mnt/work
 tar -xzf /mnt/work/zfs.tar.gz
 cd "zfs-${ZFS_VERSION}"
 
 # --prefix=/usr because a sysext may only add to /usr and /opt; anything the
 # build wants to put in /etc or /var would simply not be merged at runtime.
-./configure \
+# LDFLAGS selects the user-space linker. Kbuild invokes its own ld.
+LDFLAGS=-fuse-ld=mold ./configure \
   --prefix=/usr \
   --libdir=/usr/lib64 \
   --sysconfdir=/etc \
@@ -133,12 +140,18 @@ cd "zfs-${ZFS_VERSION}"
   --disable-pyzfs \
   --enable-linux-builtin=no
 make -j"$(nproc)"
-make install DESTDIR=/tmp/stage
+STAGE=/mnt/work/stage
+make install DESTDIR="$STAGE"
+
+linker_version=$(/mnt/mold/ld.mold --version)
+if ! readelf -p .comment "$STAGE/usr/sbin/zfs" | grep -F "$linker_version"; then
+  echo 'OpenZFS user-space linker verification failed' >&2
+  exit 1
+fi
 
 # Trim to what a node needs: the modules, the userland binaries, and the udev
 # rules that give the pool stable device links. Headers, man pages, and the
 # development libraries would triple the image for no runtime benefit.
-STAGE=/tmp/stage
 rm -rf "${STAGE}/usr/include" "${STAGE}/usr/share/man" "${STAGE}/usr/share/zfs" \
   "${STAGE}/usr/lib64/pkgconfig" "${STAGE}/usr/src" "${STAGE}/etc"
 find "${STAGE}" -name '*.la' -delete
@@ -165,9 +178,9 @@ fi
 # exact Flatcar release's module tree, without packaging duplicate base .ko's.
 sh /mnt/work/build-module-indexes.sh \
   "/lib/modules/${KVER}" "${STAGE}/usr/lib/modules/${KVER}" \
-  /tmp/combined-modules "$KVER"
+  /mnt/work/combined-modules "$KVER"
 
-echo "$KVER" > /tmp/kver
+echo "$KVER" > /mnt/work/kver
 INNER
 chmod +x "$work/build-inner.sh"
 
@@ -176,9 +189,10 @@ sudo systemd-nspawn \
 	--quiet \
 	--image="$work/dev.bin" \
 	--bind="$work:/mnt/work" \
+	--bind-ro="${MOLD_LINKER%/*}:/mnt/mold" \
 	--setenv=ZFS_VERSION="$zfs_v" \
 	--resolv-conf=copy-host \
-	/bin/sh -c '/mnt/work/build-inner.sh && cp -a /tmp/stage /mnt/work/stage && cp /tmp/kver /mnt/work/kver'
+	/mnt/work/build-inner.sh
 
 kver="$(cat "$work/kver")"
 echo "==> assembling the sysext for kernel ${kver}"
