@@ -29,10 +29,19 @@ for bad in '1.5.0;exit' 1 1.5 1..5 1.5.0.0 01.5.0 .1.5.0 1.5.; do
 	fi
 done
 echo 'Bun source configuration tests passed'
-# Mock only transport: prove stable default asks for a release tag and rejects
-# source without trimmable support BEFORE build/bootstrap/pack can execute.
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bun-source-test.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT TERM
+for channel in nightly-2026-11-14 nightly-2026-12-15; do
+	printf '[toolchain]\nchannel = "%s" # source pin\n' "$channel" >"$tmp/rust-toolchain.toml"
+	[ "$(bun_source_rust_channel "$tmp/rust-toolchain.toml")" = "$channel" ]
+done
+printf '[toolchain]\nchannel = "nightly"\n' >"$tmp/rust-toolchain.toml"
+if bun_source_rust_channel "$tmp/rust-toolchain.toml"; then
+	echo 'Bootstrap accepted a moving Rust channel' >&2; exit 1
+fi
+
+# Mock only transport: prove stable default asks for a release tag and rejects
+# source without trimmable support BEFORE build/bootstrap/pack can execute.
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/git" <<'MOCK'
 #!/bin/sh

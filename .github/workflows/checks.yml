@@ -132,7 +132,7 @@ jobs:
             case "$scope" in
               shared) ;;
               *)
-                printf '%s\n' "$stacks" | grep -qx "$scope" || {
+                grep -Fxq "$scope" <<<"$stacks" || {
                   echo "scripts/oci-images.txt: $name: unknown scope $scope" >&2
                   exit 1
                 } ;;
@@ -147,7 +147,7 @@ jobs:
                   exit 1
                 } ;;
               chart:*)
-                printf '%s\n' "$components" | grep -qx "${source#chart:}" || {
+                grep -Fxq "${source#chart:}" <<<"$components" || {
                   echo "scripts/oci-images.txt: $name: chart source references unknown component ${source#chart:}" >&2
                   exit 1
                 } ;;

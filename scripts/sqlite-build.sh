@@ -36,6 +36,7 @@ if [ "$os" = linux ]; then
 	export LDFLAGS
 else
 	ensure_cmds make python3 zstd
+	setup_macos_toolchain
 fi
 
 release_log="https://www.sqlite.org/releaselog/$(printf '%s' "$version" | tr . _).html"
@@ -105,7 +106,7 @@ smoke() {
 	[ -f "$library" ]
 	[ -s "$root/lib/libsqlite3.a" ]
 	[ -s "$root/include/sqlite3.h" ] && [ -s "$root/include/sqlite3ext.h" ]
-	${CC:-cc} -O3 -I"$root/include" "$work/smoke.c" \
+	${CC:-cc} -fuse-ld=mold -O3 -I"$root/include" "$work/smoke.c" \
 		-L"$root/lib" -lsqlite3 -Wl,-rpath,"$root/lib" -o "$work/smoke"
 	library_version=$(LD_LIBRARY_PATH="$root/lib" DYLD_LIBRARY_PATH="$root/lib" "$work/smoke")
 	cli_version=$(LD_LIBRARY_PATH="$root/lib" DYLD_LIBRARY_PATH="$root/lib" "$root/bin/sqlite3" :memory: 'SELECT sqlite_version()')
@@ -122,6 +123,7 @@ smoke "$prefix"
 	echo "version=$version"
 	echo "platform=$platform"
 	echo "cpu-baseline=$CPU_BASELINE"
+	echo "linker=$("$MOLD_LINKER" --version)"
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
 	echo "upstream-url=$url"

@@ -1,6 +1,14 @@
 #!/bin/sh
 # shellcheck disable=SC2034 # Variables form the public API for callers.
 # Sourceable, side-effect-free configuration shared by resolver/build/tests.
+bun_source_rust_channel() {
+	channel=$(sed -nE 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"([^"]+)"[[:space:]]*(#.*)?$/\1/p' "$1") || return 1
+	case "$channel" in
+	nightly-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) printf '%s\n' "$channel" ;;
+	*) return 1 ;;
+	esac
+}
+
 bun_source_config() {
 	bun_version=$1
 	bun_commit=${2:-}

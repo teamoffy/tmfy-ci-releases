@@ -31,12 +31,13 @@ mkdir -p "$prefix" "$out"
 if [ "$os" = linux ]; then
 	sudo apt-get update
 	sudo apt-get install -y --no-install-recommends \
-		build-essential cmake ninja-build perl zstd
+		build-essential cmake ninja-build perl python3 zstd
 	setup_linux_toolchain
 else
 	for f in cmake ninja go perl zstd; do
 		command -v "$f" >/dev/null 2>&1 || brew install "$f"
 	done
+	setup_macos_toolchain
 fi
 command -v go >/dev/null 2>&1 || {
 	echo "aws-lc-build.sh: go is required to build aws-lc (CI uses actions/setup-go)" >&2
@@ -97,7 +98,7 @@ int main(void) {
 }
 EOF
 # shellcheck disable=SC2086
-${CC:-cc} -O3 -I"$prefix/include" "$work/smoke.c" $smoke_ldflags \
+${CC:-cc} -fuse-ld=mold -O3 -I"$prefix/include" "$work/smoke.c" $smoke_ldflags \
 	-L"$prefix/lib" -lssl -lcrypto -Wl,-rpath,"$prefix/lib" \
 	-o "$work/smoke"
 if [ "$os" = macos ]; then
@@ -137,6 +138,7 @@ fi
 	echo "platform=$platform"
 	echo "install-prefix=/opt/aws-lc"
 	echo "cpu-baseline=$CPU_BASELINE"
+	echo "linker=$("$MOLD_LINKER" --version)"
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
 	echo "upstream-url=$url"

@@ -31,12 +31,13 @@ mkdir -p "$prefix" "$out"
 if [ "$os" = linux ]; then
 	sudo apt-get update
 	sudo apt-get install -y --no-install-recommends \
-		build-essential cmake ninja-build zstd
+		build-essential cmake ninja-build python3 zstd
 	setup_linux_toolchain
 else
 	for f in cmake ninja zstd; do
 		command -v "$f" >/dev/null 2>&1 || brew install "$f"
 	done
+	setup_macos_toolchain
 fi
 
 url="https://github.com/zlib-ng/zlib-ng/archive/refs/tags/${version}.tar.gz"
@@ -83,7 +84,7 @@ int main(void) {
 }
 EOF
 # shellcheck disable=SC2086
-${CC:-cc} -O3 -I"$prefix/include" "$work/smoke.c" $smoke_ldflags \
+${CC:-cc} -fuse-ld=mold -O3 -I"$prefix/include" "$work/smoke.c" $smoke_ldflags \
 	-L"$prefix/lib" -lz-ng -Wl,-rpath,"$prefix/lib" \
 	-o "$work/smoke"
 if [ "$os" = macos ]; then
@@ -106,6 +107,7 @@ esac
 	echo "platform=$platform"
 	echo "install-prefix=/opt/zlib-ng"
 	echo "cpu-baseline=$CPU_BASELINE"
+	echo "linker=$("$MOLD_LINKER" --version)"
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
 	echo "upstream-url=$url"

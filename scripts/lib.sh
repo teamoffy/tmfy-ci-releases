@@ -273,42 +273,54 @@ setup_cpu_baseline() {
 	export CPU_BASELINE CPU_BASELINE_FLAGS CPU_BASELINE_RUST_CPU CPU_BASELINE_RUST_FEATURES CFLAGS CXXFLAGS
 }
 
-# install_pinned_mold — install a mold release new enough to parse GCC 16's
-# libatomic_asneeded.so linker scripts. Ubuntu 26.04 ships mold 2.40, which
-# predates that support; the upstream Linux archives are statically linked and
-# have verified SHA256 digests.
-MOLD_VERSION=3.0.0
+# install_pinned_mold — select the verified upstream linker for this host.
+# GCC 16's libatomic_asneeded.so uses linker scripts newer than Ubuntu 26.04's
+# packaged mold supports. On macOS, Clang looks for the ld64.mold entry point.
+MOLD_VERSION=3.1.0
 
 install_pinned_mold() {
-	case "$(uname -m)" in
-	x86_64)
-		mold_arch=x86_64
-		mold_sha=6c90d4a474c7c0409dfb575be03a5345878ac14fdba18de8b40fa58c60121189
+	mold_name=ld.mold
+	case "$(uname -s)-$(uname -m)" in
+	Linux-x86_64)
+		mold_target=x86_64-linux
+		mold_sha=9254744b9abdc64614d3a1fdd9b651344f5e41d2519e1a17dc41ff65a37bd76d
 		;;
-	aarch64)
-		mold_arch=aarch64
-		mold_sha=52c759d3689babaea4c42af2f31062a74ab83e17ffb5a8090232534c67b70577
+	Linux-aarch64)
+		mold_target=aarch64-linux
+		mold_sha=0d909d590c4e4bdba49722cf7a6c5afabc1475823d27e5af677eb58bb8f4118e
+		;;
+	Darwin-arm64)
+		mold_target=arm64-macos
+		mold_name=ld64.mold
+		mold_sha=32602187f7f472116b528c996ff0f2b6ec86c0f63f2fc0aeb166e5006ac4ba30
 		;;
 	*)
-		echo "install_pinned_mold: unsupported host arch $(uname -m)" >&2
+		echo "install_pinned_mold: unsupported host $(uname -s)-$(uname -m)" >&2
 		return 1
 		;;
 	esac
-	if [ -x /usr/local/bin/ld.mold ] &&
-		/usr/local/bin/ld.mold --version 2>/dev/null | grep -Fq "mold $MOLD_VERSION"; then
-		export PATH="/usr/local/bin:$PATH"
-		return 0
+	mold_asset="mold-$MOLD_VERSION-$mold_target"
+	mold_cache=${MOLD_CACHE_DIR:-${RUNNER_TEMP:-${XDG_CACHE_HOME:-$HOME/.cache}}/tmfy-mold}
+	mkdir -p "$mold_cache/$mold_asset" || return 1
+	mold_bin=$(CDPATH='' cd -- "$mold_cache/$mold_asset" && pwd) || return 1
+	MOLD_LINKER="$mold_bin/$mold_name"
+	if [ ! -x "$MOLD_LINKER" ]; then
+		(
+			mold_tmp=$(mktemp -d "$mold_bin/.install.XXXXXX") || exit 1
+			trap 'rm -rf "$mold_tmp"' EXIT
+			UPSTREAM_SHA_LOG=
+			fetch "https://github.com/rui314/mold/releases/download/v$MOLD_VERSION/$mold_asset.tar.gz" \
+				"$mold_tmp/mold.tar.gz" "$mold_sha" || exit 1
+			tar -xzf "$mold_tmp/mold.tar.gz" -C "$mold_tmp" --strip-components=2 \
+				"$mold_asset/bin/mold" || exit 1
+			mv -f "$mold_tmp/mold" "$MOLD_LINKER"
+		) || return 1
 	fi
-	mold_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mold.XXXXXX")
-	mold_asset="mold-${MOLD_VERSION}-${mold_arch}-linux.tar.gz"
-	mold_log=${UPSTREAM_SHA_LOG:-}
-	UPSTREAM_SHA_LOG=
-	fetch "https://github.com/rui314/mold/releases/download/v${MOLD_VERSION}/${mold_asset}" \
-		"$mold_tmp/$mold_asset" "$mold_sha"
-	UPSTREAM_SHA_LOG="$mold_log"
-	sudo tar -xzf "$mold_tmp/$mold_asset" -C /usr/local --strip-components=1
-	rm -rf "$mold_tmp"
-	export PATH="/usr/local/bin:$PATH"
+	case "$("$MOLD_LINKER" --version)" in
+	"mold $MOLD_VERSION ("* | "mold-macho $MOLD_VERSION ("*) ;;
+	*) echo "install_pinned_mold: expected mold $MOLD_VERSION at $MOLD_LINKER" >&2; return 1 ;;
+	esac
+	export MOLD_LINKER PATH="$mold_bin:$PATH"
 }
 
 # install_gcc16 — install the Ubuntu gcc-16/g++-16 toolchain through a cached,
@@ -451,8 +463,14 @@ install_gcc16() {
 setup_linux_toolchain() {
 	install_gcc16 || return 1
 	export CC=gcc-16 CXX=g++-16
-	install_pinned_mold
+	install_pinned_mold || return 1
 	export LDFLAGS="${LDFLAGS:+$LDFLAGS }-fuse-ld=mold -static-libgcc"
+}
+
+# setup_macos_toolchain — let the native compiler driver select Mach-O mold.
+setup_macos_toolchain() {
+	install_pinned_mold || return 1
+	export LDFLAGS="${LDFLAGS:+$LDFLAGS }-fuse-ld=mold"
 }
 
 # verify_extract <asset.tar.zst> <dir> — fresh-extract for post-pack checks.

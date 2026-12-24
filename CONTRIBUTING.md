@@ -299,10 +299,13 @@ bun test scripts/bun-source-mach-metadata.test.ts
 (`ubuntu-26.04*` runner labels are registered in `.github/actionlint.yaml`
 until actionlint's runner database catches up.)
 
-Native Linux builds pin the upstream mold release (currently 3.0.0) because
-Ubuntu 26.04's mold 2.40 predates support for GCC 16's
-`libatomic_asneeded.so` linker scripts. `scripts/lib.sh` verifies the
-architecture-specific release archive SHA256 before installing it.
+The native libraries, PostgreSQL, OpenZFS user space, and Valkey's Rust Bloom module use
+[mold 3.1.0](https://github.com/rui314/mold/releases/tag/v3.1.0).
+Linux needs the newer linker for GCC 16's `libatomic_asneeded.so` scripts.
+The release adds beta Mach-O support, which the arm64 macOS recipes use
+through Clang's `-fuse-ld=mold` option. `scripts/lib.sh` verifies each
+platform's archive SHA256 before caching the linker. The release also adds
+beta Windows x64 support. This repository has no Windows build targets.
 
 Library packaging configures the final `/opt/<product>` install prefix and
 uses `DESTDIR` for staging. Exported `.pc` and CMake files are checked for
@@ -310,10 +313,11 @@ temporary build paths before packing. libgit2 uses a build-only pkg-config
 view for bundled libssh2 and keeps shared-library dependencies private in
 older upstream CMake exports.
 
-The ZFS extension indexes the matching Flatcar base modules together with ZFS
-inside the developer container. It verifies that base module entries survive
-and that `modprobe --show-depends` resolves ZFS, then ships the combined indexes
-without duplicating base kernel modules. The offline test uses fixtures;
+The ZFS build uses mold for user-space binaries and Flatcar's Kbuild linker
+for kernel modules. The extension indexes the matching Flatcar base modules
+together with ZFS inside the developer container. It verifies that base module
+entries survive and that `modprobe --show-depends` resolves ZFS, then ships the
+combined indexes without duplicating base kernel modules. The offline test uses fixtures;
 booting the target Flatcar release and checking coexistence with other kernel
 module extensions remain necessary integration checks. Another extension's
 indexes can still override these files according to sysext overlay ordering.
@@ -366,8 +370,10 @@ The workflow builds and tests on three matching native runners:
 
 The bundled source patch adds explicit `--macos-lld=on` support while preserving
 native `xcrun` SDK discovery. macOS builds pass that flag and
-`--osx-deployment-target=13.0`; LLVM `ld64.lld` supplies the trimming-compatible
-link instead of Apple's default linker. The macOS toolchain installs the official Homebrew LLVM and separate LLD
+`--osx-deployment-target=13.0` for the release link. Bun uses LLVM LLD on
+Linux and macOS because mold 3.1.0 rejects Linux trimming's
+`--save-temps=prelink` and the macOS release link's `--icf=safe`.
+The macOS toolchain installs the official Homebrew LLVM and separate LLD
 formulas, preferring `@23` when available and validating both installed versions
 as 23.1.x. Bootstrap combines their tools in a local tool directory without
 changing the Homebrew installations. The SDK comes from the native Mac
@@ -391,7 +397,9 @@ commit, checks trimmable support and cleanly applies
 requires the same diff before and after native compilation. Changing or removing
 the applied patch fails the build; untracked generated outputs are allowed.
 `bun-source-bootstrap.sh` prepares the
-native toolchain and writes `$BUN_WORK/toolchain.env`. The build phase then runs the upstream
+native toolchain and writes `$BUN_WORK/toolchain.env`. It installs the
+dated Rust nightly from the prepared source's `rust-toolchain.toml` with
+`rust-src` for Bun's standard library build. The build phase then runs the upstream
 release build with `--trimmable=on` and explicit `--canary=on` for development
 or `--canary=off` for stable. CI checkout SHA variables are cleared for the build
 so `GIT_SHA` describes Bun, not this recipe repository. The new executable must

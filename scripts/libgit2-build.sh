@@ -33,13 +33,14 @@ mkdir -p "$prefix" "$out"
 if [ "$os" = linux ]; then
 	sudo apt-get update
 	sudo apt-get install -y --no-install-recommends \
-		build-essential cmake libssl-dev ninja-build pkg-config zstd
+		build-essential cmake libssl-dev ninja-build pkg-config python3 zstd
 	setup_linux_toolchain
 else
 	brew list --versions openssl@3 >/dev/null 2>&1 || brew install openssl@3
 	for f in cmake ninja zstd; do
 		command -v "$f" >/dev/null 2>&1 || brew install "$f"
 	done
+	setup_macos_toolchain
 fi
 
 url="https://github.com/libgit2/libgit2/archive/refs/tags/v${version}.tar.gz"
@@ -128,7 +129,7 @@ int main(void) {
 	return 0;
 }
 EOF
-${CC:-cc} -O3 -I"$prefix/include" "$work/smoke.c" \
+${CC:-cc} -fuse-ld=mold -O3 -I"$prefix/include" "$work/smoke.c" \
 	-L"$prefix/lib" -lgit2 -Wl,-rpath,"$prefix/lib" \
 	-o "$work/smoke"
 if [ "$os" = macos ]; then
@@ -155,6 +156,7 @@ esac
 	echo "platform=$platform"
 	echo "install-prefix=/opt/libgit2"
 	echo "cpu-baseline=$CPU_BASELINE"
+	echo "linker=$("$MOLD_LINKER" --version)"
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
 	echo "upstream-url=$url"

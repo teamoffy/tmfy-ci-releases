@@ -9,6 +9,8 @@ set -eu
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
+# shellcheck source=scripts/bun-source-config.sh
+. "$script_dir/bun-source-config.sh"
 fail() { printf 'bun-source-bootstrap: %s\n' "$*" >&2; exit 1; }
 [ -n "${BUN_WORK:-}" ] || fail 'Set BUN_WORK to a dedicated work directory.'
 native=$(native_platform)
@@ -19,6 +21,8 @@ esac
 [ "${BUN_PLATFORM:-$native}" = "$native" ] || fail "Native build required: $native cannot build $BUN_PLATFORM"
 mkdir -p "$BUN_WORK"
 BUN_WORK=$(CDPATH='' cd -- "$BUN_WORK" && pwd)
+rust_channel=$(bun_source_rust_channel "$BUN_WORK/source/rust-toolchain.toml") ||
+	fail 'Prepare Bun source in BUN_WORK with a dated nightly in rust-toolchain.toml.'
 toolchain=$BUN_WORK/toolchain
 cache=$toolchain/downloads
 os=$(uname -s)
@@ -64,13 +68,13 @@ fi
 case $platform-$arch in
 	linux-x64)
 		bun_sha=bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c
-		rust_sha=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c ;;
+		rust_sha=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13 ;;
 	linux-aarch64)
 		bun_sha=baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e
-		rust_sha=e3853c5a252fca15252d07cb23a1bdd9377a8c6f3efa01531109281ae47f841c ;;
+		rust_sha=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125 ;;
 	darwin-aarch64)
 		bun_sha=c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510
-		rust_sha=20ef5516c31b1ac2290084199ba77dbbcaa1406c45c1d978ca68558ef5964ef5 ;;
+		rust_sha=217d1f3386b158fa54c14e234bf59b060abfb955d511e2603e94ace0467796f8 ;;
 esac
 bun_asset=bun-$platform-$arch
 download "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/$bun_asset.zip" "$bun_asset-1.4.4.zip" "$bun_sha"
@@ -192,17 +196,18 @@ if [ "$os" = Darwin ]; then
 fi
 
 if [ "$os" = Linux ]; then rust_host=$cpu-unknown-linux-gnu; else rust_host=$cpu-apple-darwin; fi
-download "https://static.rust-lang.org/rustup/archive/1.28.2/$rust_host/rustup-init" "rustup-init-1.28.2-$rust_host" "$rust_sha"
+rustup_version=1.29.4
+rustup_asset="rustup-init-$rustup_version-$rust_host"
 CARGO_HOME=$toolchain/cargo
 RUSTUP_HOME=$toolchain/rustup
-RUSTUP_TOOLCHAIN=nightly-2026-09-15
-export CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN
-if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
-	chmod +x "$cache/rustup-init-1.28.2-$rust_host"
-	"$cache/rustup-init-1.28.2-$rust_host" -y --no-modify-path --profile minimal --default-toolchain "$RUSTUP_TOOLCHAIN"
-else
-	"$CARGO_HOME/bin/rustup" toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+export CARGO_HOME RUSTUP_HOME
+if ! "$CARGO_HOME/bin/rustup" --version 2>/dev/null | grep -Fq "rustup $rustup_version "; then
+	download "https://static.rust-lang.org/rustup/archive/$rustup_version/$rust_host/rustup-init" "$rustup_asset" "$rust_sha"
+	chmod +x "$cache/$rustup_asset"
+	"$cache/$rustup_asset" -y --no-modify-path --profile minimal --default-toolchain none
 fi
+export RUSTUP_TOOLCHAIN="$rust_channel"
+"$CARGO_HOME/bin/rustup" toolchain install "$RUSTUP_TOOLCHAIN" --no-self-update --profile minimal --component rust-src
 "$CARGO_HOME/bin/rustc" --version
 "$bun_bin/bun" --version
 "$cmake_bin/cmake" --version
