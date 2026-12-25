@@ -7,9 +7,15 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 bun_source_config 1.5.0 '' ''
 [ "$bun_ref" = bun-v1.5.0 ]
 [ "$bun_canary" = off ]
-[ "$bun_release_tag" = bun-custom/v1.5.0-aot-lint-fmt-bundler-r3 ]
+[ "$bun_remove" = aot,lint,fmt ]
+[ "$bun_release_tag" = bun/v1.5.0 ]
+[ "$bun_asset_version" = 1.5.0 ]
 bun_source_config 1.5.0 '' bundler,aot,bundler
 [ "$bun_remove" = aot,bundler ]
+[ "$bun_release_tag" = bun-custom/v1.5.0-aot-bundler-r3 ]
+[ "$bun_asset_version" = v1.5.0-aot-bundler-r3 ]
+bun_source_config 1.5.0 9749a871ac9f4fec0bc51eea60116890314e5e37 ''
+[ "$bun_release_tag" = bun-custom/dev-9749a871ac9f4fec0bc51eea60116890314e5e37-aot-lint-fmt-r3 ]
 bun_source_config 1.5.0 9749a871ac9f4fec0bc51eea60116890314e5e37 none
 [ "$bun_canary" = on ]
 [ "$bun_release_tag" = bun-custom/dev-9749a871ac9f4fec0bc51eea60116890314e5e37-none-r3 ]

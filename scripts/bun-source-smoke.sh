@@ -12,6 +12,9 @@ cd "$work"
 mkdir -p 'symlink with spaces'
 ln -s "$bun" 'symlink with spaces/bun'
 [ "$(./'symlink with spaces/bun' -p '6 * 7')" = 42 ]
+# Consumers install bunx as a symlink to the same executable.
+ln -s "$bun" 'symlink with spaces/bunx'
+[ "$(./'symlink with spaces/bunx' --version)" = "$("$bun" --version)" ]
 "$bun" -e 'const r = Bun.spawnSync([process.execPath, "-p", "JSON.stringify(process.argv.slice(1))", "argument with spaces"], {env:{},stdout:"pipe",stderr:"pipe"}); if (r.exitCode !== 0 || !r.stdout.toString().includes("argument with spaces")) throw new Error("Clean-environment subprocess failed: " + r.stderr);'
 "$bun" "$script_dir/bun-source-runtime-smoke.ts"
 cat > retained.test.ts <<'TS'
@@ -67,6 +70,11 @@ expect_removed() {
 case ",$remove," in *,bundler,*)
 	expect_removed build entry.js --outfile=output.js
 	"$bun" -e 'try { await Bun.build({entrypoints:["entry.js"]}); throw new Error("Bun.build unexpectedly available"); } catch (e) { if (e.code !== "ERR_FEATURE_REMOVED") throw e; }'
+	;;
+*)
+	# Consumers bundle during `bun install` and deploys, so a retained bundler must work.
+	"$bun" build entry.js --outfile=output.js
+	"$bun" -e 'const r = await Bun.build({entrypoints:["entry.js"]}); if (!r.success) throw new Error("Bun.build failed: " + r.logs);'
 	;; esac
 case ",$remove," in *,aot,*)
 	# If bundler is removed this CLI failure is ambiguous; the independent

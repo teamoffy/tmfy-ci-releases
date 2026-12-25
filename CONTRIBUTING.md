@@ -337,7 +337,7 @@ For a development source, explicitly dispatch:
 ```sh
 gh workflow run release.yml -f product=bun \
   -f bun_development_commit=9749a871ac9f4fec0bc51eea60116890314e5e37 \
-  -f bun_remove=aot,lint,fmt,bundler
+  -f bun_remove=aot,lint,fmt
 ```
 
 This command triggers CI and publication; reviewing/downloading this patch
@@ -350,15 +350,19 @@ comma-separated subset of `aot,lint,fmt,bundler`, or `none`. Names are validated
 deduplicated and put in canonical order. Removing SQLite, package management,
 the interpreter, or the transpiler is not supported by this recipe.
 
-Custom releases use a separate namespace from official mirrors:
+The default removals are `aot,lint,fmt`. That standard build of a stable release
+publishes `bun/v<version>` with `bun-<version>-<platform>` assets, the names
+consumers install. The bundler stays in it because consumers bundle during
+`bun install` and deploys. Everything else uses a separate namespace:
 
-- Stable: `bun-custom/v<version>-<canonical-removal-profile>-r3`
+- Stable, other removals: `bun-custom/v<version>-<canonical-removal-profile>-r3`
 - Development: `bun-custom/dev-<full-commit>-<canonical-removal-profile>-r3`
 
 The profile is part of the tag, so different removals do not overwrite each
 other. The `r3` suffix is a recipe revision; bump it when changing source patches
-or packaging behavior. `bun-custom/` releases are not currently pruned by
-`prune-releases.sh`.
+or packaging behavior. A changed recipe does not rebuild an existing
+`bun/v<version>` release; force it with `product=bun`. `bun-custom/` releases are
+not pruned by `prune-releases.sh`.
 
 ### Native build and installation
 
@@ -456,7 +460,7 @@ Local use (downloads and compiles source, but does not publish):
 
 ```sh
 export BUN_WORK="$PWD/.bun-source-work"
-export BUN_REMOVE=aot,lint,fmt,bundler
+export BUN_REMOVE=aot,lint,fmt
 sh scripts/bun-source-build.sh 1.5.0 prepare
 # Native macOS: install LLVM 23.1.x and archive prerequisites as in release.yml;
 # Xcode and its SDK must already be installed and selected with xcode-select.

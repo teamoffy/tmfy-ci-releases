@@ -462,7 +462,7 @@ emit_oci() { # <name> <repo:tag> <version>
 decide aws-lc "$(force_or aws-lc "$(latest_gh aws/aws-lc 's/^v//')")"
 
 # ----------------------------------------------------------------------- bun
-# Custom source builds use a separate namespace/profile from official mirrors.
+# Bun is built from source; bun_source_config names the release for the profile.
 # shellcheck source=scripts/bun-source-config.sh
 . "$script_dir/bun-source-config.sh"
 if [ -n "${BUN_DEVELOPMENT_COMMIT:-}" ]; then
