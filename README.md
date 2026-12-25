@@ -195,7 +195,8 @@ supply the target minor drops the whole cloud one minor and resolution
 retries, so a cloud never runs ahead of its slowest dependency and moves up
 by itself as soon as that dependency catches up. Coupling today: `cilium`
 (and its operator and envoy, which follow it) must list the minor in
-cilium's documented e2e-tested Kubernetes set — cilium runs on every node,
+cilium's documented e2e-tested Kubernetes set (prereleases included) —
+cilium runs on every node,
 so it gates upgrades; `gcp-ccm` and `alicloud-csi-plugin` must match the
 minor; `oci-ccm` may trail by one. Everything else tracks latest and never
 holds a cloud back. A `k3s` resolution carries the k3s files, the
