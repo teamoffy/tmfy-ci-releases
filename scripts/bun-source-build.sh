@@ -36,7 +36,8 @@ case "$phase" in prepare | all)
 	git init -q "$source_dir"
 	git -C "$source_dir" remote add origin https://github.com/oven-sh/bun.git
 	git -C "$source_dir" fetch --depth=1 origin "$bun_ref"
-	git -C "$source_dir" checkout --detach FETCH_HEAD
+	# Bun's tree has ~105k files: write them with one checkout worker per CPU.
+	git -C "$source_dir" -c checkout.workers=0 checkout --detach FETCH_HEAD
 	commit=$(git -C "$source_dir" rev-parse HEAD)
 	[ -z "$bun_commit" ] || [ "$commit" = "$bun_commit" ] || { echo 'Source SHA mismatch' >&2; exit 1; }
 	if ! grep -rq trimmable "$source_dir/scripts/build"; then

@@ -65,7 +65,7 @@ case "$arch" in amd64) sysext_arch=x86-64 ;; *) sysext_arch=arm64 ;; esac
 need_pkgs=
 command -v systemd-nspawn >/dev/null 2>&1 || need_pkgs="$need_pkgs systemd-container"
 command -v mksquashfs >/dev/null 2>&1 || need_pkgs="$need_pkgs squashfs-tools"
-command -v bunzip2 >/dev/null 2>&1 || need_pkgs="$need_pkgs bzip2"
+command -v lbzip2 >/dev/null 2>&1 || need_pkgs="$need_pkgs lbzip2"
 command -v unsquashfs >/dev/null 2>&1 || need_pkgs="$need_pkgs squashfs-tools"
 if [ -n "$need_pkgs" ]; then
 	sudo apt-get update
@@ -98,7 +98,7 @@ fetch_flatcar "$release_url/flatcar_developer_container.bin.bz2" \
 	"$work/dev.bin.bz2"
 
 echo "==> extracting"
-bunzip2 -q "$work/dev.bin.bz2"
+lbzip2 -d -q "$work/dev.bin.bz2"
 
 # The inner script runs as root inside the developer container. It resolves the
 # kernel version from the container's own module tree rather than being told,

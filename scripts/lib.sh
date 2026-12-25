@@ -226,6 +226,91 @@ require_linux() {
 	}
 }
 
+# apt_update [apt-get option]... — refresh apt's package lists, unless an earlier
+# step of the same CI job already did (gcc16-cache sets TMFY_APT_UPDATED).
+# shellcheck disable=SC2120 # the apt-get options are optional
+apt_update() {
+	[ "${TMFY_APT_UPDATED:-}" != true ] || return 0
+	sudo apt-get "$@" update
+}
+
+# untar_gz <archive> [tar option]... — extract a .tar.gz, using pigz on Linux
+# where installed to read, decompress and checksum in parallel.
+untar_gz() {
+	_archive=$1
+	shift
+	if [ "$(uname -s)" = Linux ] && command -v pigz >/dev/null 2>&1; then
+		tar -I pigz -xf "$_archive" "$@"
+	else
+		tar -xzf "$_archive" "$@"
+	fi
+}
+
+# check_glibc_floor <dir> <floor> — fail unless every ELF file under <dir> loads
+# on a distro with glibc <floor> and that distro's libstdc++. Floors: 2.39
+# (Ubuntu 24.04) and 2.43 (Ubuntu 26.04).
+# It reads the ELF version requirements, so the architecture may be foreign.
+check_glibc_floor() {
+	case "$2" in
+	2.39) _glibcxx=3.4.33 _cxxabi=1.3.15 ;;
+	2.43) _glibcxx=99 _cxxabi=99 ;; # the newest build host
+	*) echo "check_glibc_floor: unknown glibc floor '$2'" >&2; return 1 ;;
+	esac
+	find "$1" -type f | {
+		_floor_status=0
+		_readelf=
+		_magic=$(printf '\177ELF')
+		while IFS= read -r _file; do
+			head -c 4 "$_file" | LC_ALL=C grep -q "^$_magic" || continue
+			if [ -z "$_readelf" ]; then
+				_readelf=$(command -v readelf || command -v llvm-readelf) || {
+					if [ "$(uname -s)" = Linux ]; then
+						echo 'check_glibc_floor: readelf or llvm-readelf is required' >&2
+						exit 1
+					fi
+					echo 'check_glibc_floor: skipped, no readelf on this host' >&2
+					exit 0
+				}
+			fi
+			_versions=$("$_readelf" -V -W "$_file") || {
+				echo "check_glibc_floor: cannot read $_file" >&2
+				_floor_status=1
+				continue
+			}
+			printf '%s\n' "$_versions" |
+				awk -v file="$_file" -v glibc="$2" -v glibcxx="$_glibcxx" -v cxxabi="$_cxxabi" '
+					function newer(version, max,   a, b, i) {
+						split(version, a, ".")
+						split(max, b, ".")
+						for (i = 1; i <= 3; i++)
+							if (a[i] + 0 != b[i] + 0) return a[i] + 0 > b[i] + 0
+						return 0
+					}
+					# Only requirements count; a library also lists what it defines.
+					/^Version [a-z]+ section/ { needs = /^Version needs / }
+					needs && match($0, /Name: [^ ]+/) {
+						name = substr($0, RSTART + 6, RLENGTH - 6)
+						version = name
+						sub(/^[A-Z]+_/, "", version)
+						bad = 0
+						if (name ~ /^GLIBC_[0-9]/) bad = newer(version, glibc)
+						# Loader feature markers carry no version number of their own.
+						else if (name == "GLIBC_ABI_DT_RELR") bad = newer("2.36", glibc)
+						else if (name ~ /^GLIBC_ABI_/) bad = newer("2.42", glibc)
+						else if (name ~ /^GLIBCXX_[0-9]/) bad = newer(version, glibcxx)
+						else if (name ~ /^CXXABI_[0-9]/) bad = newer(version, cxxabi)
+						if (bad) {
+							printf "check_glibc_floor: %s needs %s, above the glibc %s floor\n", file, name, glibc
+							failed = 1
+						}
+					}
+					END { exit failed }
+				' >&2 || _floor_status=1
+		done
+		exit "$_floor_status"
+	}
+}
+
 # ensure_cmds <cmd>... — install anything missing (apt on Linux, brew on macOS).
 # The runner images already carry most of these; this is for local runs.
 ensure_cmds() {

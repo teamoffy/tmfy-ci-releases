@@ -74,7 +74,7 @@ fetch "$url" "$work/dl/$tarball" "$sha"
 
 stage="$work/stage"
 mkdir -p "$stage/usr/local/bin" "$work/x"
-tar -xzf "$work/dl/$tarball" -C "$work/x"
+untar_gz "$work/dl/$tarball" -C "$work/x"
 found=$(find "$work/x" -type f -name "$member" | head -n 1)
 [ -n "$found" ] || {
 	echo "pulumi-plugin-repack.sh: no member '$member' in $tarball" >&2

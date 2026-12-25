@@ -5,6 +5,8 @@
 # zstd-level defaults to 22 (max); callers packing already-compressed payloads
 # (e.g. OCI layouts of zstd:chunked blobs) pass a low level — recompressing
 # incompressible blobs at 22 costs minutes per GB for zero size gain.
+# env: GLIBC_FLOOR — newest glibc the packed ELF files may require (default 2.39,
+# Ubuntu 24.04, the oldest runner consumers use); see check_glibc_floor.
 set -eu
 src="${1:?usage: pack.sh <source-dir> <output.tar.zst> <tar-entry> [zstd-level]}"
 out="${2:?usage: pack.sh <source-dir> <output.tar.zst> <tar-entry> [zstd-level]}"
@@ -28,6 +30,9 @@ mkdir -p "$(dirname -- "$out")"
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
+
+# Refuse to ship binaries that need a newer system than the product targets.
+check_glibc_floor "$src/$entry" "${GLIBC_FLOOR:-2.39}"
 
 # -T0 (one worker per physical core) is safe for reproducibility: the worker
 # count does not change the emitted bytes — zstd splits the input into fixed

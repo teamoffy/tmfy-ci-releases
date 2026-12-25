@@ -32,7 +32,7 @@ mkdir -p "$prefix" "$out" "$work/src/postgresql" "$work/src/timescaledb" "$work/
 # ---------------------------------------------------------------- dependencies
 # --no-upgrade avoids re-downloading newer builds of packages the runner image
 # already has; on a degraded mirror those upgrades can dominate the job.
-sudo apt-get -o Acquire::Retries=3 update
+apt_update -o Acquire::Retries=3
 sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends --no-upgrade \
 	bison build-essential cmake flex libicu-dev libreadline-dev libssl-dev \
 	pkg-config unzip zlib1g-dev zstd
@@ -158,7 +158,8 @@ fi
 } >"$prefix/BUILD-INFO.txt"
 
 asset="$out/postgres-${pg_version}-timescale${ts_version}-pgvector${vec_version}-vchord${vchord_version}-${platform}.tar.zst"
-sh "$script_dir/pack.sh" "$work/stage" "$asset" opt
+# Tied to 26.04: the server links that release's system ICU and OpenSSL.
+GLIBC_FLOOR=2.43 sh "$script_dir/pack.sh" "$work/stage" "$asset" opt
 
 # Re-extract the archive and re-check the layout.
 verify="$work/verify"

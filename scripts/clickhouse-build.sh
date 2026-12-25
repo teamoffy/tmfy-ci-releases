@@ -36,10 +36,10 @@ base="https://github.com/ClickHouse/ClickHouse/releases/download/v${version}-lts
 
 fetch "$base/clickhouse-common-static-${version}-${arch}.tgz" \
 	"$work/common-static.tar.gz" "${CLICKHOUSE_COMMON_UPSTREAM_SHA256:-}"
-tar -xzf "$work/common-static.tar.gz" -C "$prefix" --strip-components=1
+untar_gz "$work/common-static.tar.gz" -C "$prefix" --strip-components=1
 fetch "$base/clickhouse-server-${version}-${arch}.tgz" \
 	"$work/server.tar.gz" "${CLICKHOUSE_SERVER_UPSTREAM_SHA256:-}"
-tar -xzf "$work/server.tar.gz" -C "$prefix" --strip-components=1
+untar_gz "$work/server.tar.gz" -C "$prefix" --strip-components=1
 
 [ -e "$prefix/usr/bin/clickhouse" ] && [ -f "$prefix/etc/clickhouse-server/config.xml" ] || {
 	echo "clickhouse-build.sh: tarball layout unexpected (missing usr/bin/clickhouse or server config)" >&2

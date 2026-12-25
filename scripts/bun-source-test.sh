@@ -59,6 +59,7 @@ if [ "$1" = init ]; then
 fi
 [ "$1" = -C ] || exit 2
 shift 2
+while [ "$1" = -c ]; do shift 2; done
 case "$1" in
 remote | checkout) ;;
 diff) printf '%s\n' "${MOCK_DIFF:-prepared-diff}" ;;

@@ -29,7 +29,7 @@ rm -rf "$work"
 mkdir -p "$prefix" "$out"
 
 if [ "$os" = linux ]; then
-	sudo apt-get update
+	apt_update
 	sudo apt-get install -y --no-install-recommends build-essential python3 zstd
 	setup_linux_toolchain
 	LDFLAGS="$LDFLAGS -Wl,-rpath,/opt/sqlite/lib"

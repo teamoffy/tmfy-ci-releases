@@ -33,7 +33,7 @@ url="https://dl.typesense.org/releases/${version}/typesense-server-${version}-li
 tarball="$work/typesense-server.tar.gz"
 fetch "$url" "$tarball" "${TYPESENSE_UPSTREAM_SHA256:-}"
 sha256_of "$tarball" >"$out/upstream-sha256.txt"
-tar -xzf "$tarball" -C "$prefix"
+untar_gz "$tarball" -C "$prefix"
 [ -x "$prefix/typesense-server" ] || {
 	echo "typesense-build.sh: tarball layout unexpected: no typesense-server at root" >&2
 	exit 1
