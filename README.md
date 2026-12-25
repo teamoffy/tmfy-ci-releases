@@ -72,7 +72,9 @@ Version tracking:
   `most_recent_feature_release` — 27 today, a non-LTS line; whatever is
   newest wins regardless of LTS status). `feature_releases/<f>/ga` supplies
   each platform's download URL + sha256 at check time, and the release
-  version is the JDK semver (`27.0.0`, `27.0.1`, …).
+  version is the JDK semver (`27.0.0`, `27.0.1`, …). While the API is
+  unavailable, runs skip openjdk with a workflow warning and release everything
+  else; a forced openjdk run fails.
 - **mysql** tracks the latest LTS line, not the Innovation stream: Oracle's
   apt repo names its LTS components `mysql-<line>-lts`, so the highest is
   the current LTS series (9.7 today); within it, the newest git tag whose

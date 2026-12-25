@@ -489,9 +489,17 @@ printf 'bun_version=%s\nbun_build=%s\nbun_release_tag=%s\nbun_remove=%s\nbun_com
 # semver published for all three platforms wins — a staged platform rollout
 # falls back to the newest they share. A forced version is a JDK semver
 # (27.0.1; a bare major like 27 means .0.0) Adoptium publishes for every
-# platform.
+# platform. While the API is unavailable an unforced run skips openjdk, so
+# the outage does not hold back every other product.
 ensure_cmds curl jq
 adoptium_api=https://api.adoptium.net/v3
+# Fails on a transport/HTTP error or a body that is not JSON (outage pages).
+adoptium_get() { # <path> <max-time-seconds>
+	_ag_body=$(curl -fsSL --retry 3 --max-time "$2" "$adoptium_api/$1") || return 1
+	[ -n "$_ag_body" ] && printf '%s\n' "$_ag_body" | jq empty 2>/dev/null || return 1
+	printf '%s\n' "$_ag_body"
+}
+openjdk_available=true
 if [ "$force_product" = openjdk ] && [ -n "$force_version" ]; then
 	case "$force_version" in
 	*[!0-9.]*)
@@ -502,22 +510,27 @@ if [ "$force_product" = openjdk ] && [ -n "$force_version" ]; then
 	*) force_version="$force_version.0.0" ;;
 	esac
 	openjdk_feature=${force_version%%.*}
-else
-	openjdk_feature=$(curl -fsSL --retry 3 --max-time 30 \
-		"$adoptium_api/info/available_releases" |
+elif openjdk_releases=$(adoptium_get info/available_releases 30); then
+	openjdk_feature=$(printf '%s\n' "$openjdk_releases" |
 		jq -r '.most_recent_feature_release')
 	[ -n "$openjdk_feature" ] && [ "$openjdk_feature" != null ] || {
 		echo "check.sh: Adoptium API returned no most_recent_feature_release" >&2
 		exit 1
 	}
+else
+	openjdk_available=false
 fi
 # Every platform's candidates come from one response: each GA release lists
 # all its platform binaries.
-openjdk_ga=$(curl -fsSL --retry 3 --max-time 60 \
-	"$adoptium_api/assets/feature_releases/$openjdk_feature/ga?image_type=jdk&jvm_impl=hotspot&vendor=eclipse&heap_size=normal&page_size=50") || {
-	echo "check.sh: cannot fetch Adoptium GA JDK builds for feature $openjdk_feature" >&2
+openjdk_ga=
+if [ "$openjdk_available" = true ]; then
+	openjdk_ga=$(adoptium_get "assets/feature_releases/$openjdk_feature/ga?image_type=jdk&jvm_impl=hotspot&vendor=eclipse&heap_size=normal&page_size=50" 60) ||
+		openjdk_available=false
+fi
+if [ "$openjdk_available" = false ] && [ "$force_product" = openjdk ]; then
+	echo "check.sh: Adoptium API unavailable; cannot build the forced openjdk" >&2
 	exit 1
-}
+fi
 openjdk_candidates() { # <os> <arch> -> "ver link sha sum" rows, newest first
 	printf '%s\n' "$openjdk_ga" |
 	jq -r --arg os "$1" --arg arch "$2" '
@@ -554,7 +567,11 @@ else
 			break
 		done)
 fi
-if [ -z "$openjdk_v" ] && [ "$release_min_age" -gt 0 ]; then
+if [ "$openjdk_available" = false ]; then
+	echo 'openjdk_build=false' >>"$out"
+	# A workflow annotation, so a green run still shows the skip.
+	echo '::warning::Adoptium API unavailable; openjdk skipped this run'
+elif [ -z "$openjdk_v" ] && [ "$release_min_age" -gt 0 ]; then
 	# Every build of the newest feature is inside the bake-in window (a
 	# just-published GA with no aged in-feature history): defer, like
 	# Flatcar's channel, so a release that can still be pulled never gets
