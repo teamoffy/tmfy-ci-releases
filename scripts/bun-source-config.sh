@@ -12,7 +12,7 @@ bun_source_rust_channel() {
 bun_source_config() {
 	bun_version=$1
 	bun_commit=${2:-}
-	bun_remove=${3:-aot,lint,fmt,bundler}
+	bun_remove=${3:-aot,lint,fmt}
 	if ! printf '%s\n' "$bun_version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
 		echo 'Bun source version must be a numeric major.minor.patch release version' >&2; return 1
 	fi
@@ -47,7 +47,14 @@ bun_source_config() {
 		bun_ref="bun-v$bun_version"
 		bun_identity="v$bun_version"
 	fi
-	# Source builds never overwrite the official-mirror namespace bun/v*.
-	bun_release_tag="bun-custom/$bun_identity-$bun_profile-r3"
-	bun_asset_version="$bun_identity-$bun_profile-r3"
+	# The standard build is what consumers install: bun/v<version>, named like
+	# every other product. Development commits and other removal profiles stay
+	# under bun-custom/ so they can never replace it.
+	if [ -z "$bun_commit" ] && [ "$bun_profile" = aot-lint-fmt ]; then
+		bun_release_tag="bun/v$bun_version"
+		bun_asset_version=$bun_version
+	else
+		bun_release_tag="bun-custom/$bun_identity-$bun_profile-r3"
+		bun_asset_version="$bun_identity-$bun_profile-r3"
+	fi
 }

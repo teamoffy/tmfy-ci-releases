@@ -290,8 +290,10 @@ Product notes:
   `ld64.lld` with the runner's existing Xcode SDK and a macOS 13.0 deployment
   target. CI builds and tests all targets natively before publishing; no stock
   binary is substituted. The default resolves the latest stable release tag,
-  never master. Releases use `bun-custom/<source>-<profile>-r3`, separate from
-  official mirrors under `bun/v*`. Unsupported stable releases fail clearly,
+  never master. The standard build removes `aot`, `lint` and `fmt`, keeps the
+  bundler and publishes `bun/v<version>` with `bun-<version>-<platform>` assets.
+  Development commits and other removal profiles use
+  `bun-custom/<source>-<profile>-r3`. Unsupported stable releases fail clearly,
   and development use requires an explicit exact commit. See
   [Bun source builds](CONTRIBUTING.md#bun-source-builds).
   Archives contain the actual native executable `bun-<platform>/bun`, plus

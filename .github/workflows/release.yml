@@ -60,9 +60,9 @@ on:
         required: false
         type: string
       bun_remove:
-        description: 'Bun removal subset: aot,lint,fmt,bundler. Use none to keep all.'
+        description: 'Bun removal subset: aot,lint,fmt,bundler. Use none to keep all. Only the default publishes bun/v<version>.'
         required: false
-        default: 'aot,lint,fmt,bundler'
+        default: 'aot,lint,fmt'
         type: string
 
 permissions:
@@ -354,16 +354,16 @@ jobs:
           path: assets
       - name: Verify three matching natively tested platforms
         run: python3 scripts/bun-source-release-verify.py assets
-      - name: Publish custom source release
+      - name: Publish source release
         run: |
           set -eu
-          case "$BUN_RELEASE_TAG" in bun-custom/*) ;; *) exit 1 ;; esac
-          sh scripts/publish-release.sh "$BUN_RELEASE_TAG" "Bun custom $BUN_RELEASE_TAG" assets <<EOF
-          Custom source-built Bun; not an official upstream binary.
+          case "$BUN_RELEASE_TAG" in bun/v* | bun-custom/*) ;; *) exit 1 ;; esac
+          sh scripts/publish-release.sh "$BUN_RELEASE_TAG" "Bun $BUN_RELEASE_TAG" assets <<EOF
+          Source-built Bun; not an official upstream binary.
 
           - Source reference and exact commit: see each platform's provenance JSON.
           - Removed feature groups: $BUN_REMOVE. SQLite, package manager, interpreter and transpiler retained.
-          - Development commits are opt-in and never replace bun/v* official-mirror releases.
+          - Development commits and non-default removals publish under bun-custom/ and never replace bun/v* releases.
           - Layout: bun-<platform>/bun is the actual native executable, plus license and provenance.
           - An explicit embedded marker selects the patched native runtime CLI before application startup.
           - All three targets build and run tests natively. macOS uses LLVM ld64.lld with the runner's Xcode SDK and a macOS 13.0 deployment target.
