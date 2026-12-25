@@ -29,7 +29,7 @@ mkdir -p "$prefix" "$out"
 
 # ------------------------------------------------------------------ toolchain
 if [ "$os" = linux ]; then
-	sudo apt-get update
+	apt_update
 	sudo apt-get install -y --no-install-recommends \
 		build-essential cmake ninja-build python3 zstd
 	setup_linux_toolchain

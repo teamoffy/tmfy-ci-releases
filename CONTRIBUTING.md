@@ -227,15 +227,39 @@ has moved.
   work dir.
 - `pack.sh <dir> <out.tar.zst> <entry> [zstd-level]` — tar.zst + sha256
   sidecar; level defaults to 22 (max), already-compressed payloads pass a
-  low level.
+  low level. Packing fails when an ELF file needs a newer system than
+  `GLIBC_FLOOR` (see [Linux compatibility floors](#linux-compatibility-floors)).
 - `publish-release.sh <tag> <title> <assets-dir>` — SHA256SUMS + release
   publish (notes on stdin). Every regular file in the assets dir ships, so
   mirrors can publish upstream artifacts verbatim; sidecars (`upstream-*`,
   `*.sha256`, `release-info.env`) are stripped before upload.
 - `prune-releases.sh` — keep-45 retention (`KEEP_RELEASES`).
+- `runner-tune.sh <apt|discard|writeback>...` — speed settings for disposable
+  GitHub-hosted Linux runners; a no-op anywhere else. `apt` skips translation
+  downloads, `discard` remounts `/` with `nodiscard`, and `writeback` raises the
+  kernel's dirty-page limits. Use `writeback` only for jobs that write large
+  files quickly and have memory to spare (currently the sysext build).
 - `lib.sh` — shared helpers (`fetch`, `fetch_flatcar`, `sha256_of`,
   `sha512_of`, `ensure_cmds`, `setup_linux_toolchain`, `verify_extract`).
   Sourced, never executed.
+
+## Linux compatibility floors
+
+Builds run on Ubuntu 26.04, which can silently raise the glibc a binary needs.
+`pack.sh` reads each ELF file's version requirements (glibc, loader feature
+markers, libstdc++) and refuses to pack above the floor:
+
+| Floor | Products | Why |
+| --- | --- | --- |
+| 2.39 | everything else (default) | Ubuntu 24.04 (`ubuntu-slim`), the oldest runner consumers use |
+| 2.43 | postgres, playwright-browsers | Tied to 26.04 system libraries |
+
+Set `GLIBC_FLOOR` on the `pack.sh` call to use a floor other than the default.
+Bun and MySQL build on Ubuntu 24.04 runners because the host decides what they
+need: Bun's compiled code, and the libraries copied into the MySQL archive.
+The check needs `readelf` or
+`llvm-readelf`; a macOS host without either skips it. A floor applies to assets
+packed from then on, so force a rebuild to replace an existing release.
 
 ## Local development
 
@@ -368,8 +392,8 @@ not pruned by `prune-releases.sh`.
 
 The workflow builds and tests on three matching native runners:
 
-- Linux x64: `ubuntu-26.04`.
-- Linux ARM64: `ubuntu-26.04-arm`.
+- Linux x64: `ubuntu-24.04`.
+- Linux ARM64: `ubuntu-24.04-arm`.
 - macOS ARM64: `macos-26`.
 
 The bundled source patch adds explicit `--macos-lld=on` support while preserving
@@ -482,11 +506,12 @@ recipe checks with `sh scripts/bun-source-test.sh`.
 
 ### Linux runtime compatibility
 
-This recipe uses the native hosted runner's Linux headers and libraries. It
-**does not provision upstream Bun's older glibc sysroot**, so it does not promise
-the official release's older Linux compatibility. The packaged provenance
-records `hostGlibc`, all `glibcSymbolVersions`, and
+This recipe builds against the 24.04 runner's own headers and libraries, so the
+binary supports glibc 2.39 and newer. It does not provision upstream's older
+glibc sysroot, and so does not match the official release's older Linux support.
+
+The packaged provenance records `hostGlibc`, all `glibcSymbolVersions`, and
 `highestRequiredGlibcSymbolVersion` measured with readelf. That highest symbol
 version is a necessary libc requirement, not proof of compatibility with every
-distribution providing it. Runtime smoke tests cover the native build host; use
-matching/newer hosts or separately validate the intended deployment image.
+distribution providing it. Runtime smoke tests cover the native build host only,
+so validate an older deployment image separately.

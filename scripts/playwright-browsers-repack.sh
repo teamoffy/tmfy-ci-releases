@@ -84,7 +84,8 @@ shell_exe=$1
 rm -rf "$browsers/.links" "$browsers/__dirlock"
 
 asset="$out/playwright-browsers-${version}-${platform}.tar.zst"
-sh "$script_dir/pack.sh" "$work" "$asset" ms-playwright
+# Tied to 26.04: upstream's WebKit build is per distro release.
+GLIBC_FLOOR=2.43 sh "$script_dir/pack.sh" "$work" "$asset" ms-playwright
 
 verify="$work/verify"
 verify_extract "$asset" "$verify"

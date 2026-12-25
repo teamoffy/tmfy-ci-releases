@@ -282,6 +282,42 @@ esac
             ["sh", "-ec", f'. "$1"; {expr}', "sh", str(SCRIPTS / "lib.sh")],
             input=stdin, env=self.env, capture_output=True, text=True)
 
+    def test_glibc_floor_rejects_newer_requirements(self):
+        tree = self.root / "tree"
+        tree.mkdir()
+        (tree / "binary").write_bytes(b"\x7fELF\x02\x01\x01\x00")
+        # readelf -V layout: versions a library defines are not requirements.
+        self.stub("readelf", '''#!/bin/sh
+cat <<'OUT'
+Version definition section '.gnu.version_d' contains 1 entry:
+  0x001c: Rev: 1  Flags: none  Index: 2  Cnt: 1  Name: GLIBC_2.99
+Version needs section '.gnu.version_r' contains 1 entry:
+  000000: Version: 1  File: libc.so.6  Cnt: 1
+OUT
+printf '  0x0010:   Name: %s  Flags: none  Version: 2\\n' "$NEEDS"
+''')
+
+        def check(needs, floor):
+            return subprocess.run(
+                ["sh", "-ec", '. "$1"; check_glibc_floor "$2" "$3"', "sh",
+                 str(SCRIPTS / "lib.sh"), str(tree), floor],
+                env=dict(self.env, NEEDS=needs), capture_output=True, text=True)
+
+        for needs, floor, expected in (
+                ("GLIBC_2.39", "2.39", 0), ("GLIBC_2.43", "2.39", 1), ("GLIBC_2.4", "2.39", 0),
+                ("GLIBC_2.43", "2.43", 0), ("GLIBC_ABI_DT_RELR", "2.39", 0),
+                ("GLIBC_ABI_GNU2_TLS", "2.39", 1), ("GLIBCXX_3.4.33", "2.39", 0),
+                ("GLIBCXX_3.4.35", "2.39", 1), ("CXXABI_1.3.17", "2.39", 1)):
+            with self.subTest(needs=needs, floor=floor):
+                result = check(needs, floor)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                if expected:
+                    self.assertIn(needs, result.stderr)
+        self.assertIn("unknown glibc floor", check("GLIBC_2.4", "2.38").stderr)
+        # Only ELF magic is inspected, so text that merely contains "ELF" passes.
+        (tree / "binary").write_text("SELF-contained notes\n")
+        self.assertEqual(check("GLIBC_2.43", "2.39").returncode, 0)
+
     def test_postgres_addon_compatibility_bounds(self):
         ts_2320 = '''# Common settings for our CI jobs
 PG16_EARLIEST = "16.6"

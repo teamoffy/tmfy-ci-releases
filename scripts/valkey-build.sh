@@ -35,7 +35,7 @@ UPSTREAM_SHA_LOG="$work/upstream-sha256s.txt"
 : >"$UPSTREAM_SHA_LOG"
 
 # cargo builds the Bloom module. Bindgen loads libclang for the module headers.
-sudo apt-get update
+apt_update
 sudo apt-get install -y --no-install-recommends build-essential cargo libclang-dev zstd
 setup_linux_toolchain
 

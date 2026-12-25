@@ -208,6 +208,9 @@ jobs:
           go-version: stable
           check-latest: true
           cache: false
+      - name: Tune the runner
+        if: runner.os == 'Linux'
+        run: sh scripts/runner-tune.sh apt discard
       - name: Restore GCC 16 cache
         if: runner.os == 'Linux'
         uses: ./.github/actions/gcc16-cache
@@ -272,11 +275,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # 24.04, not newer: the host glibc is what the binary ends up needing.
           - platform: linux-x64
-            runner: ubuntu-26.04
+            runner: ubuntu-24.04
             jobs: 2
           - platform: linux-aarch64
-            runner: ubuntu-26.04-arm
+            runner: ubuntu-24.04-arm
             jobs: 2
           - platform: darwin-aarch64
             runner: macos-26
@@ -292,6 +296,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Tune the runner
+        if: runner.os == 'Linux'
+        run: sh scripts/runner-tune.sh apt discard
       - name: Set native build workspace
         run: printf 'BUN_WORK=%s/bun-work\n' "$RUNNER_TEMP" >>"$GITHUB_ENV"
       - name: Fetch and validate Bun source
@@ -368,7 +375,7 @@ jobs:
           - An explicit embedded marker selects the patched native runtime CLI before application startup.
           - All three targets build and run tests natively. macOS uses LLVM ld64.lld with the runner's Xcode SDK and a macOS 13.0 deployment target.
           - Native architecture/revision/signature checks, runtime smoke and archive re-extraction must pass before publication.
-          - Linux compatibility: native host toolchain, not the official older glibc sysroot. See provenance GLIBC symbol requirements.
+          - Linux compatibility: glibc 2.39 (Ubuntu 24.04) or newer; the official release also supports older systems. See provenance GLIBC symbol requirements.
           - Verify: sha256sum -c SHA256SUMS.txt
           - Licenses: MIT for Bun; statically linked JavaScriptCore and vendored components retain upstream licenses.
           EOF
@@ -468,6 +475,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Tune the runner
+        if: runner.os == 'Linux'
+        run: sh scripts/runner-tune.sh apt discard
       - name: Restore GCC 16 cache
         if: runner.os == 'Linux'
         uses: ./.github/actions/gcc16-cache
@@ -541,6 +551,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Tune the runner
+        run: sh scripts/runner-tune.sh apt discard
       - name: Restore GCC 16 cache
         if: runner.os == 'Linux'
         uses: ./.github/actions/gcc16-cache
@@ -597,7 +609,7 @@ jobs:
           - Upstream: https://ftp.postgresql.org/pub/source/v${PG}/ , https://github.com/timescale/timescaledb/releases/tag/${TS} , https://github.com/pgvector/pgvector/tree/v${VEC} , https://github.com/pgsty/vchord/releases/tag/${VCHORD}
           - Build: \`./configure --with-icu --with-openssl\` + \`contrib/pgcrypto\` and \`contrib/pg_stat_statements\`; timescaledb bootstrap \`-DREGRESS_CHECKS=OFF -DWARNINGS_AS_ERRORS=OFF\`; VectorChord from the official PGSTY \`postgresql-${PG%%.*}\` \`.zip\`, verified against the release \`.sha256\` sidecar.
           - Smoke-tested: initdb + server boot + \`CREATE EXTENSION\` for pgcrypto, pg_stat_statements, timescaledb, vector, and vchord; live query of the pg_stat_statements view.
-          - Targets: linux-x64 (ubuntu-26.04 / gcc), linux-arm64 (ubuntu-26.04-arm / gcc). Links against the runner images' system OpenSSL/ICU/readline/zlib.
+          - Targets: linux-x64 (ubuntu-26.04 / gcc), linux-arm64 (ubuntu-26.04-arm / gcc). Links against the runner images' system OpenSSL/ICU/readline/zlib, so it requires Ubuntu 26.04.
           - Layout: the archive root is \`opt/postgresql\` — extract at \`/\` to install into \`/opt/postgresql\`. Starting clusters and setting \`shared_preload_libraries=timescaledb,vchord,pg_stat_statements\` stay consumer-side; run \`CREATE EXTENSION pg_stat_statements\` in each database that needs query statistics.
           - Verify: \`sha256sum -c SHA256SUMS.txt\`
           - Licenses: PostgreSQL License (postgres, pgvector); timescaledb is Apache-2.0 outside \`tsl/\` and Timescale License (TSL) within it — this build includes the TSL \`-tsl\` module; VectorChord is AGPL-3.0-only (license text at \`opt/postgresql/share/licenses/vchord/LICENSE\`; source is the \`pgsty/vchord\` \`${VCHORD}\` tag)
@@ -622,6 +634,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Tune the runner
+        run: sh scripts/runner-tune.sh apt discard
       - name: Restore GCC 16 cache
         if: runner.os == 'Linux'
         uses: ./.github/actions/gcc16-cache
@@ -904,6 +918,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Tune the runner
+        if: runner.os == 'Linux'
+        run: sh scripts/runner-tune.sh apt discard
       - name: Restore GCC 16 cache
         if: runner.os == 'Linux'
         uses: ./.github/actions/gcc16-cache
@@ -977,6 +994,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Tune the runner
+        run: sh scripts/runner-tune.sh apt discard
       - name: Restore GCC 16 cache
         if: runner.os == 'Linux'
         uses: ./.github/actions/gcc16-cache
@@ -1132,6 +1151,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Tune the runner
+        run: sh scripts/runner-tune.sh apt discard
       - name: Capture Playwright dep closure
         env:
           PW_DEPS_WORK: ${{ runner.temp }}/pw-deps-work
@@ -1299,6 +1320,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Tune the runner
+        if: runner.os == 'Linux'
+        run: sh scripts/runner-tune.sh apt discard
       - name: Restore GCC 16 cache
         if: runner.os == 'Linux'
         uses: ./.github/actions/gcc16-cache
@@ -1531,15 +1555,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # 24.04, not newer: the bundled libraries come from the build host.
           - platform: linux-x64
-            runs-on: ubuntu-26.04
+            runs-on: ubuntu-24.04
           - platform: linux-arm64
-            runs-on: ubuntu-26.04-arm
+            runs-on: ubuntu-24.04-arm
     steps:
       - name: Clone the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Tune the runner
+        run: sh scripts/runner-tune.sh apt discard
       - name: Repack and pack mysql
         env:
           MYSQL_PLATFORM: ${{ matrix.platform }}
@@ -1584,7 +1611,7 @@ jobs:
           - Upstream: https://dev.mysql.com/get/Downloads/MySQL-${VERSION%.*}/mysql-${VERSION}-linux-glibc2.28-{x86_64,aarch64}.tar.xz
           - Repack: \`bin/{mysqld,mysql,mysqladmin}\`, \`lib/{plugin,private,mecab,libmysqlclient.so*}\`, \`share/\`, \`LICENSE\`; binaries and plugins stripped. Runtime deps the ubuntu images lack (libaio, libnuma, ncurses/tinfo) are bundled into \`lib/private/\`, which the binaries' \`\$ORIGIN/../lib/private\` RUNPATH covers.
           - Smoke-tested: \`--initialize-insecure\` + server boot + \`mysqladmin ping\` + a CREATE/DROP DATABASE round-trip over the unix socket.
-          - Targets: linux-x64 (ubuntu-26.04) and linux-arm64 (ubuntu-26.04-arm).
+          - Targets: linux-x64 (ubuntu-24.04) and linux-arm64 (ubuntu-24.04-arm). Requires glibc 2.39 or newer.
           - Layout: the archive root is \`opt/mysql\` — extract at \`/\` to install into \`/opt/mysql\`. Datadir initialization, users, and startup flags stay consumer-side.
           - Verify: \`sha256sum -c SHA256SUMS.txt\`
           - Licenses: MySQL is GPL-2.0 with the FOSS License Exception — see \`LICENSE\` in the archive.
@@ -1844,6 +1871,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
+      - name: Tune the runner
+        run: sh scripts/runner-tune.sh apt discard writeback
       - name: Build sysext
         env:
           GH_TOKEN: ${{ github.token }}

@@ -9,6 +9,7 @@ runs:
       run: |
         set -eu
         sudo apt-get -o Acquire::Retries=3 update -qq
+        echo "TMFY_APT_UPDATED=true" >>"$GITHUB_ENV"
         . /etc/os-release
         case "$ID-$VERSION_ID" in
         ubuntu-*) ;;

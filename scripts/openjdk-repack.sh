@@ -69,7 +69,7 @@ fi
 # it as `home/`.
 rm -rf "$work/extract" "$work/stage"
 mkdir -p "$work/extract" "$work/stage"
-tar -xzf "$tgz" -C "$work/extract"
+untar_gz "$tgz" -C "$work/extract"
 top=
 for candidate in "$work/extract"/*/ "$work/extract"/*/Contents/Home/; do
 	if [ -x "$candidate/bin/java" ]; then
