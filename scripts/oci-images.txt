@@ -20,10 +20,10 @@
 #                   docker tag is v1.x.y-k3sN). Unused for the other sources.
 # <k8s>             how the component tracks a cloud's Kubernetes minor:
 #                     any           independent — resolve to the newest version
-#                     cilium        newest cilium release whose documented
-#                                   e2e-tested Kubernetes set includes the
-#                                   minor; cilium runs on every node, so it
-#                                   gates the cloud
+#                     cilium        newest cilium release, prereleases included,
+#                                   whose documented e2e-tested Kubernetes set
+#                                   includes the minor; cilium runs on every
+#                                   node, so it gates the cloud
 #                     same:<name>   the version another component resolved to
 #                                   (must be listed above)
 #                     chart:<name>  the image tag another component's release
@@ -72,7 +72,9 @@ snapshot-controller       registry.k8s.io/sig-storage/snapshot-controller       
 csi-node-driver-registrar registry.k8s.io/sig-storage/csi-node-driver-registrar     kubernetes-csi/node-driver-registrar              -  any  shared
 livenessprobe             registry.k8s.io/sig-storage/livenessprobe                 kubernetes-csi/livenessprobe                      -  any  shared
 gcp-ccm                   registry.k8s.io/cloud-provider-gcp/cloud-controller-manager  registry:^v[0-9]+\.[0-9]+\.[0-9]+$              -  minor-short  gcp
-gcp-pd-csi-driver         registry.k8s.io/cloud-provider-gcp/gcp-compute-persistent-disk-csi-driver  kubernetes-sigs/gcp-compute-persistent-disk-csi-driver  -  any  gcp
+# gcp-pd-csi-driver releases backports on several lines at once and promotes only
+# some images, so GitHub's releases do not identify the newest one.
+gcp-pd-csi-driver         registry.k8s.io/cloud-provider-gcp/gcp-compute-persistent-disk-csi-driver  registry:^v[0-9]+\.[0-9]+\.[0-9]+$  -  any  gcp
 alicloud-ccm              registry-cn-hangzhou.ack.aliyuncs.com/acs/cloud-controller-manager  kubernetes/cloud-provider-alibaba-cloud  -  any  alicloud
 alicloud-csi-plugin       registry.cn-beijing.aliyuncs.com/acs/csi-plugin           kubernetes-sigs/alibaba-cloud-csi-driver          -  minor  alicloud
 oci-ccm                   ghcr.io/oracle/cloud-provider-oci                         oracle/oci-cloud-controller-manager               -  minor-trail1  oci

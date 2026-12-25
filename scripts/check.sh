@@ -263,8 +263,9 @@ cilium_envoy_tag() {
 # the release tag). Cilium runs on every node, so a release that does not
 # list the cloud's minor is a break risk: no match steps the cloud down a
 # minor. One patch per minor line is checked, newest first.
-# Narrow prerelease exception: v1.21.0-pre.4 documents Kubernetes 1.37 as
-# e2e-tested. Keep all other prereleases excluded from stack resolution.
+# Prereleases count, so stacks follow cilium's next line without a pin here.
+# A stable release outranks its own prereleases; sort -V alone would put the
+# bare version below them, hence the temporary -zz suffix.
 cilium_for_minor() {
 	_cf_minor=$1
 	_cf_json=$(gh api "repos/cilium/cilium/releases?per_page=100") || {
@@ -272,10 +273,10 @@ cilium_for_minor() {
 		exit 1
 	}
 	for _cf_tag in $(printf '%s\n' "$_cf_json" | jq -r '
-		.[] | select((.draft | not) and .published_at
-		  and ((.prerelease | not) or .tag_name == "v1.21.0-pre.4"))
+		.[] | select((.draft | not) and .published_at)
 		| select('"$jq_aged"')
-		| .tag_name' | sort -Vr | awk -F. '!seen[$1 "." $2]++'); do
+		| .tag_name' | sed 's/^v[0-9][0-9.]*$/&-zz/' | sort -Vr | sed 's/-zz$//' |
+		awk -F. '!seen[$1 "." $2]++'); do
 		_cf_supported="$oci_work/cilium-supported-$_cf_tag"
 		if [ ! -f "$_cf_supported" ]; then
 			curl -fsSL --retry 3 --max-time 30 \
@@ -1203,7 +1204,7 @@ for stack in $stacks; do
 		}
 	fi
 	if ! rows=$(resolve_cloud "$stack" "$target"); then
-		echo "check.sh: stack $stack: no k8s minor down to 1.$stacks_floor resolves (target $target)" >&2
+		echo "::warning::stack $stack dropped: no k8s minor down to 1.$stacks_floor resolves (target $target)"
 		continue
 	fi
 	k3s_ver=$(printf '%s\n' "$rows" | awk '$1 == "k3s" { print $2 }')
@@ -1236,7 +1237,7 @@ for stack in $stacks; do
 			pending="$pending k3s-upgrade=$k3s_upgrade_tag"
 	fi
 	if [ -n "$pending" ]; then
-		echo "check.sh: stack $stack: k8s $effective (target $target), awaiting:$pending" >&2
+		echo "::warning::stack $stack dropped: k8s $effective (target $target), awaiting:$pending"
 		continue
 	fi
 	echo "stack $stack: k8s $effective (target $target)"
