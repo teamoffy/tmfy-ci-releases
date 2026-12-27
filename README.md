@@ -80,6 +80,16 @@ Version tracking:
   the current LTS series (9.7 today); within it, the newest git tag whose
   generic tarball is actually published wins — the CDN can lag the tag.
 
+## macOS library builds
+
+AWS-LC, zlib-ng, Zstd and SQLite for Apple Silicon target macOS 13 or newer.
+The release workflow cross-compiles them on Ubuntu ARM64 using Clang 21,
+mold 3.1.0 and the [OSXCross Open SDK](https://github.com/tpoechtrager/osxcross-open-sdk).
+Linux checks the packaged Mach-O files and links test consumers before
+publication. [Native verification](.github/workflows/darwin-verify.yml)
+runs separately each week on a Mac against the latest published versions.
+See the [build and verification instructions](CONTRIBUTING.md#darwin-library-builds).
+
 ## CPU compatibility
 
 Source-built userland libraries and Valkey's bloom module use an architectural
@@ -309,12 +319,12 @@ Product notes:
   extract at the destination (`tar --zstd -xf <asset> -C <dest>`) and use
   `<dest>/home` as `JAVA_HOME` (`<dest>/home/bin/java`); the macOS bundle's
   `Contents/Home` nesting is flattened to the same layout.
-- **sqlite**: native shared/static libraries, headers, and a dynamically linked
+- **sqlite**: shared/static libraries, headers, and a dynamically linked
   `sqlite3` CLI. The amalgamation's `sqlite3.c` is checked against the release
   log's SHA3-256; `BUILD-INFO.txt` records the source archive's measured SHA256.
   FTS5, RTree, dbstat, column metadata, statement scan status, thread safety,
   and extension loading are enabled. The shared-library round trip and CLI
-  version are smoke-tested before packing and after extraction. Prepend
+  version are tested on Linux during packaging and on macOS during native verification. Prepend
   `/opt/sqlite/bin` to `PATH` and select `/opt/sqlite/lib/libsqlite3.so`
   (`libsqlite3.dylib` on macOS) explicitly; system library files stay untouched.
 - **sqlite-vec**: repack of PhotoStructure's loadable `vec0` extension at

@@ -2,7 +2,7 @@
 
 ## Pipeline
 
-One workflow ([`release.yml`](.github/workflows/release.yml)), one run every
+The [release workflow](.github/workflows/release.yml) runs every
 2nd day (06:17 UTC). Publishing is main-only: the `check` job is gated on
 `refs/heads/main`, so a dispatch on any other ref runs no jobs.
 
@@ -26,9 +26,9 @@ One workflow ([`release.yml`](.github/workflows/release.yml)), one run every
    escape route.
 2. **build-\<product\>** — one parallel job per product with its own platform
    matrix. `fail-fast: false` lets the other targets finish if one target fails.
-   Every product is smoke-tested before publishing: compiled-and-run for the
-   libraries, a live server boot for the services, checksum-verified repacks
-   for the mirrors, layer-format verification for the OCI repacks.
+   Native libraries run consumer tests. Cross-compiled Darwin libraries pass
+   link and package checks before publication. Services boot a live server,
+   mirrors check upstream hashes where available and OCI repacks check layers.
 3. **release-\<product\>** — assembles `SHA256SUMS.txt` and publishes the
    release with notes (upstream URLs/checksums, build recipe, license).
    CI tools, OCI images, and Pulumi providers publish independently after the
@@ -274,14 +274,14 @@ What runs where:
 
 The supported target set is `linux-x64`, `linux-arm64`, and `darwin-arm64`;
 products publish only their documented subset. Bun uses upstream's
-`linux-aarch64` and `darwin-aarch64` names. Source builders, browser repackers,
-and Linux service repackers reject a target that differs from the host before
-downloading or building. Playwright's dependency bundle also checks the host
+`linux-aarch64` and `darwin-aarch64` names. Except for the four library
+cross-builds below, source builders, browser repackers and Linux service
+repackers require a matching host. Playwright's dependency bundle also checks the host
 Ubuntu version against its asset label. Cross-platform archive-only repacks
 (OpenJDK, CI tools, and Pulumi plugins) may run on a different host.
 
-- **Published macOS targets** — aws-lc, zlib-ng, zstd, and sqlite build natively on
-  macOS with their smoke tests included. Bun source builds run on three matching native
+- **Published macOS targets** — aws-lc, zlib-ng, zstd and sqlite cross-compile
+  on Ubuntu ARM64. Bun source builds run on three matching native
   runners, with LLVM LLD on macOS (see below); sqlite-vec and llama-embedding
   repack upstream's binaries on each platform's native runner so their smoke
   tests load `vec0` and run `llama-cli`. playwright-browsers runs playwright's
@@ -310,7 +310,44 @@ Ubuntu version against its asset label. Cross-platform archive-only repacks
   build ~1 GB plus a full kernel-module compile, so local runs are slower than
   the binary repacks.
 
-Local checks:
+### Darwin library builds
+
+The four library recipes select cross-compilation for `darwin-arm64` on
+Linux ARM64. A Mac still selects a native build. Other mismatched targets
+fail before downloading anything. For example, on Ubuntu 26.04 ARM64
+with sudo access, run
+
+```sh
+ZSTD_PLATFORM=darwin-arm64 ZSTD_WORK="$PWD/.zstd-work" sh scripts/zstd-build.sh 1.6.0
+```
+
+Clang 21 uses the SHA-256-pinned [OSXCross Open SDK 26.5](https://github.com/tpoechtrager/osxcross-open-sdk/tree/c5f472a).
+This sysroot has [documented sources](https://github.com/tpoechtrager/osxcross-open-sdk/blob/c5f472a/docs/SOURCES.md)
+and per-component licenses. No proprietary SDK download or Apple terms
+acceptance is involved. Bun still requires `libicucore` and
+`CoreFoundation/CFFileDescriptor.h`, both absent in this Open SDK.
+
+The Linux mold binary selects its Mach-O backend through `ld64.mold`.
+Clang passes both the deployment floor and SDK version with
+`-mlinker-version=705`. CMake sets final dylib paths at link time to
+preserve signatures. Use LLVM ar for Darwin archives. GNU ar can produce
+a symbol index that Apple's linker cannot read even with Mach-O members.
+
+Before packing and after extraction, the Linux build links C consumers
+and inspects the packaged libraries and programs. It checks ARM64, macOS
+13.0, SDK 26.5, signature records, install names, local dependencies and
+archive indexes. PR checks exercise AWS-LC and Zstd on Ubuntu.
+An independent [weekly Mac job](.github/workflows/darwin-verify.yml) checks
+the latest published archive of each product against its SHA256SUMS,
+runs strict signature verification and executes the consumers. This job
+also supports manual dispatch. Its result does not block or roll back
+releases. To verify a trusted local archive on Apple Silicon, run
+
+```sh
+sh scripts/verify-darwin-release.sh zstd 1.6.0 .zstd-work/out/zstd-1.6.0-darwin-arm64.tar.zst
+```
+
+### Local checks
 
 ```sh
 shellcheck scripts/*.sh && actionlint

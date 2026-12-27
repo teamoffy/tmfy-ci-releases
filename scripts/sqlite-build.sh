@@ -15,20 +15,17 @@ work="${SQLITE_WORK:-$PWD/.sqlite-work}"
 out="$work/out"
 prefix="$work/stage/opt/sqlite"
 
-case "$(uname -s)-$(uname -m)-$platform" in
-Linux-x86_64-linux-x64 | Linux-aarch64-linux-arm64) os=linux ;;
-Darwin-arm64-darwin-arm64) os=macos ;;
-*) echo "sqlite-build.sh: platform does not match the supported native host: $platform" >&2; exit 1 ;;
-esac
-
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=scripts/lib.sh
 . "$script_dir/lib.sh"
+os=$(library_build_os sqlite-build.sh "$platform")
 setup_cpu_baseline "$platform"
 rm -rf "$work"
 mkdir -p "$prefix" "$out"
 
-if [ "$os" = linux ]; then
+if [ "$os" = cross ]; then
+	setup_darwin_cross "$work" "$script_dir"
+elif [ "$os" = linux ]; then
 	apt_update
 	sudo apt-get install -y --no-install-recommends build-essential python3 zstd
 	setup_linux_toolchain
@@ -67,54 +64,23 @@ actual_sha3=$(python3 -c 'import hashlib, pathlib, sys; print(hashlib.sha3_256(p
 	if [ "$os" = linux ]; then
 		set -- "$@" --soname=legacy
 	fi
-	./configure "$@"
+	if [ "$os" = cross ]; then
+		CC="clang --target=$DARWIN_TARGET -isysroot $DARWIN_SYSROOT" ./configure "$@" --host=aarch64-apple-darwin
+	else
+		./configure "$@"
+	fi
 	make -j"$(ncpu)"
 	make DESTDIR="$work/stage" install
 )
 
-cat >"$work/smoke.c" <<'EOF'
-#include <stdio.h>
-#include <string.h>
-#include <sqlite3.h>
-int main(void) {
-	sqlite3 *database = NULL;
-	sqlite3_stmt *statement = NULL;
-	if (strcmp(sqlite3_libversion(), SQLITE_VERSION) != 0 || sqlite3_threadsafe() == 0) return 1;
-	if (!sqlite3_compileoption_used("ENABLE_FTS5") ||
-	    !sqlite3_compileoption_used("ENABLE_RTREE") ||
-	    !sqlite3_compileoption_used("ENABLE_DBSTAT_VTAB") ||
-	    !sqlite3_compileoption_used("ENABLE_COLUMN_METADATA") ||
-	    !sqlite3_compileoption_used("ENABLE_STMT_SCANSTATUS") ||
-	    sqlite3_compileoption_used("OMIT_LOAD_EXTENSION")) return 2;
-	if (sqlite3_open(":memory:", &database) != SQLITE_OK) return 3;
-	if (sqlite3_exec(database, "CREATE TABLE records(value); INSERT INTO records VALUES(42)", NULL, NULL, NULL) != SQLITE_OK) return 4;
-	if (sqlite3_prepare_v2(database, "SELECT value FROM records", -1, &statement, NULL) != SQLITE_OK) return 5;
-	if (sqlite3_step(statement) != SQLITE_ROW || sqlite3_column_int(statement, 0) != 42) return 6;
-	sqlite3_finalize(statement);
-	if (sqlite3_close(database) != SQLITE_OK) return 7;
-	puts(sqlite3_libversion());
-	return 0;
-}
-EOF
-
 smoke() {
-	root=$1
+	[ -s "$1/lib/libsqlite3.a" ]
+	[ -s "$1/include/sqlite3.h" ] && [ -s "$1/include/sqlite3ext.h" ]
 	case "$os" in
-	macos) library="$root/lib/libsqlite3.dylib" ;;
-	linux) library="$root/lib/libsqlite3.so" ;;
+	linux) [ -s "$1/lib/libsqlite3.so" ] ;;
+	*) [ -s "$1/lib/libsqlite3.dylib" ] ;;
 	esac
-	[ -f "$library" ]
-	[ -s "$root/lib/libsqlite3.a" ]
-	[ -s "$root/include/sqlite3.h" ] && [ -s "$root/include/sqlite3ext.h" ]
-	${CC:-cc} -fuse-ld=mold -O3 -I"$root/include" "$work/smoke.c" \
-		-L"$root/lib" -lsqlite3 -Wl,-rpath,"$root/lib" -o "$work/smoke"
-	library_version=$(LD_LIBRARY_PATH="$root/lib" DYLD_LIBRARY_PATH="$root/lib" "$work/smoke")
-	cli_version=$(LD_LIBRARY_PATH="$root/lib" DYLD_LIBRARY_PATH="$root/lib" "$root/bin/sqlite3" :memory: 'SELECT sqlite_version()')
-	echo "smoke: library=$library_version CLI=$cli_version"
-	[ "$library_version" = "$version" ] && [ "$cli_version" = "$version" ] || {
-		echo "sqlite-build.sh: expected SQLite $version from $root" >&2
-		exit 1
-	}
+	sh "$script_dir/library-smoke.sh" sqlite "$version" "$1" "$os"
 }
 smoke "$prefix"
 
@@ -124,6 +90,7 @@ smoke "$prefix"
 	echo "platform=$platform"
 	echo "cpu-baseline=$CPU_BASELINE"
 	echo "linker=$("$MOLD_LINKER" --version)"
+	if [ "$os" = cross ]; then darwin_cross_info; fi
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
 	echo "upstream-url=$url"
@@ -133,6 +100,7 @@ smoke "$prefix"
 	${CC:-cc} --version
 } >"$prefix/BUILD-INFO.txt"
 
+python3 "$script_dir/check-package-metadata.py" "$prefix" "$work"
 asset="$out/sqlite-$version-$platform.tar.zst"
 sh "$script_dir/pack.sh" "$work/stage" "$asset" opt
 verify_extract "$asset" "$work/verify"

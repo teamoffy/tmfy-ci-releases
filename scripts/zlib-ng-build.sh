@@ -13,22 +13,18 @@ work="${ZLIB_NG_WORK:-$PWD/.zlib-ng-work}"
 out="$work/out"
 prefix="$work/stage/opt/zlib-ng"
 
-case "$(uname -s)" in
-Darwin) os=macos ;;
-Linux) os=linux ;;
-*) echo "zlib-ng-build.sh: unsupported host $(uname -s)" >&2; exit 1 ;;
-esac
-
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
-require_native_platform zlib-ng-build.sh "$platform"
+os=$(library_build_os zlib-ng-build.sh "$platform")
 setup_cpu_baseline "$platform"
 rm -rf "$work"
 mkdir -p "$prefix" "$out"
 
 # ------------------------------------------------------------------ toolchain
-if [ "$os" = linux ]; then
+if [ "$os" = cross ]; then
+	setup_darwin_cross "$work" "$script_dir"
+elif [ "$os" = linux ]; then
 	apt_update
 	sudo apt-get install -y --no-install-recommends \
 		build-essential cmake ninja-build python3 zstd
@@ -50,13 +46,11 @@ src="$work/zlib-ng-${version}"
 
 # Release build, shared libs; pin macOS dylib install names to /opt/zlib-ng/lib.
 case "$os" in
-macos)
+macos | cross)
 	extra_cmake="-DCMAKE_INSTALL_NAME_DIR=/opt/zlib-ng/lib"
-	smoke_ldflags="-Wl,-headerpad_max_install_names"
 	;;
 *)
 	extra_cmake=""
-	smoke_ldflags=""
 	;;
 esac
 # shellcheck disable=SC2086
@@ -72,34 +66,7 @@ cmake -S "$src" -B "$work/build" -G Ninja \
 cmake --build "$work/build" --parallel "$(ncpu)"
 DESTDIR="$work/stage" cmake --install "$work/build"
 
-# Smoke: link a tiny program against the installed lib and run it.
-cat >"$work/smoke.c" <<'EOF'
-#include <stdio.h>
-#include <string.h>
-#include <zlib-ng.h>
-int main(void) {
-	const char *v = zlibng_version();
-	printf("%s\n", v);
-	return strcmp(v, ZLIBNG_VERSION) == 0 ? 0 : 3;
-}
-EOF
-# shellcheck disable=SC2086
-${CC:-cc} -fuse-ld=mold -O3 -I"$prefix/include" "$work/smoke.c" $smoke_ldflags \
-	-L"$prefix/lib" -lz-ng -Wl,-rpath,"$prefix/lib" \
-	-o "$work/smoke"
-if [ "$os" = macos ]; then
-	# Staged dylibs carry /opt/zlib-ng install names; repoint the smoke binary
-	# at the staging dir.
-	install_name_tool -change /opt/zlib-ng/lib/libz-ng.2.dylib \
-		"$prefix/lib/libz-ng.2.dylib" "$work/smoke"
-	codesign -f -s - "$work/smoke"
-fi
-smoke_out=$("$work/smoke")
-echo "smoke: $smoke_out"
-case "$smoke_out" in
-"$version") ;;
-*) echo "zlib-ng-build.sh: smoke version mismatch: got '$smoke_out', want '$version'" >&2; exit 1 ;;
-esac
+sh "$script_dir/library-smoke.sh" zlib-ng "$version" "$prefix" "$os"
 
 {
 	echo "product=zlib-ng"
@@ -108,6 +75,7 @@ esac
 	echo "install-prefix=/opt/zlib-ng"
 	echo "cpu-baseline=$CPU_BASELINE"
 	echo "linker=$("$MOLD_LINKER" --version)"
+	if [ "$os" = cross ]; then darwin_cross_info; fi
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
 	echo "upstream-url=$url"
@@ -130,7 +98,9 @@ verify_extract "$asset" "$verify"
 	echo "zlib-ng-build.sh: packaged archive is missing BUILD-INFO.txt" >&2
 	exit 1
 }
-if [ "$os" = macos ]; then
+if [ "$os" = cross ]; then
+	sh "$script_dir/library-smoke.sh" zlib-ng "$version" "$verify/opt/zlib-ng" "$os"
+elif [ "$os" = macos ]; then
 	[ -e "$verify/opt/zlib-ng/lib/libz-ng.dylib" ] || {
 		echo "zlib-ng-build.sh: packaged archive is missing libz-ng" >&2
 		exit 1
