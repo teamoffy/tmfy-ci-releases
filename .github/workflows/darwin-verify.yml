@@ -1,0 +1,48 @@
+name: Verify published Darwin libraries
+
+on:
+  schedule:
+    - cron: '43 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the most recently published version of each library
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq '.[] | select(.published_at and (.draft | not)) | [.published_at,.tag_name] | @tsv' > releases
+          LC_ALL=C sort -r releases > latest
+          for product in aws-lc zlib-ng zstd sqlite; do
+            tag=$(awk -v p="$product" '$2 ~ ("^" p "/v[0-9]+[.][0-9]+[.][0-9]+$") {print $2; exit}' latest)
+            version=${tag#*/v}
+            file="$product-$version-darwin-arm64.tar.zst"
+            gh release download "${tag:?missing library release}" -R "$GITHUB_REPOSITORY" \
+              -p "$file" -p SHA256SUMS.txt -D "$product"
+            (cd "$product" && awk -v f="$file" '$2 == f {print}' SHA256SUMS.txt | shasum -a 256 -c -)
+            echo "$version" > "$product/version"
+          done
+      - name: Check signatures and run native consumers
+        run: |
+          set -eu
+          failed=0
+          for product in aws-lc zlib-ng zstd sqlite; do
+            version=$(cat "$RUNNER_TEMP/$product/version")
+            asset="$RUNNER_TEMP/$product/$product-$version-darwin-arm64.tar.zst"
+            sh scripts/verify-darwin-release.sh "$product" "$version" "$asset" || failed=1
+          done
+          exit "$failed"
+      - name: Check Apple Silicon CPU baseline and native mold
+        run: sh scripts/cpu-baseline-test.sh

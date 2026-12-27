@@ -13,22 +13,18 @@ work="${ZSTD_WORK:-$PWD/.zstd-work}"
 out="$work/out"
 prefix="$work/stage/opt/zstd"
 
-case "$(uname -s)" in
-Darwin) os=macos ;;
-Linux) os=linux ;;
-*) echo "zstd-build.sh: unsupported host $(uname -s)" >&2; exit 1 ;;
-esac
-
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
-require_native_platform zstd-build.sh "$platform"
+os=$(library_build_os zstd-build.sh "$platform")
 setup_cpu_baseline "$platform"
 rm -rf "$work"
 mkdir -p "$prefix" "$out"
 
 # ------------------------------------------------------------------ toolchain
-if [ "$os" = linux ]; then
+if [ "$os" = cross ]; then
+	setup_darwin_cross "$work" "$script_dir"
+elif [ "$os" = linux ]; then
 	apt_update
 	sudo apt-get install -y --no-install-recommends \
 		build-essential cmake ninja-build python3 zstd
@@ -49,7 +45,7 @@ tar -xzf "$tarball" -C "$work"
 src="$work/zstd-${version}/build/cmake"
 
 case "$os" in
-macos) extra_cmake="-DCMAKE_INSTALL_NAME_DIR=/opt/zstd/lib" ;;
+macos | cross) extra_cmake="-DCMAKE_INSTALL_NAME_DIR=/opt/zstd/lib" ;;
 *) extra_cmake="" ;;
 esac
 # shellcheck disable=SC2086
@@ -64,45 +60,7 @@ cmake -S "$src" -B "$work/build" -G Ninja \
 cmake --build "$work/build" --parallel "$(ncpu)"
 DESTDIR="$work/stage" cmake --install "$work/build"
 
-# Smoke: roundtrip a buffer through the high-level API and check the version.
-cat >"$work/smoke.c" <<'EOF'
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <zstd.h>
-int main(void) {
-	const char *msg = "ci-releases";
-	size_t cap = ZSTD_compressBound(strlen(msg));
-	char *cbuf = malloc(cap);
-	char *dbuf = malloc(strlen(msg) + 1);
-	size_t clen = ZSTD_compress(cbuf, cap, msg, strlen(msg), 19);
-	size_t dlen = ZSTD_decompress(dbuf, strlen(msg) + 1, cbuf, clen);
-	int ok = clen > 0 && !ZSTD_isError(clen) && dlen == strlen(msg) &&
-	         !ZSTD_isError(dlen) && memcmp(dbuf, msg, dlen) == 0;
-	printf("%s\n", ZSTD_versionString());
-	free(cbuf);
-	free(dbuf);
-	return ok ? 0 : 3;
-}
-EOF
-${CC:-cc} -fuse-ld=mold -O3 -I"$prefix/include" "$work/smoke.c" \
-	-L"$prefix/lib" -lzstd -Wl,-rpath,"$prefix/lib" \
-	-o "$work/smoke"
-if [ "$os" = macos ]; then
-	# Staged dylibs carry /opt/zstd install names; repoint the smoke binary
-	# at the staging dir.
-	dep=$(otool -L "$work/smoke" | awk '/libzstd/ { print $1 }')
-	if [ -n "$dep" ]; then
-		install_name_tool -change "$dep" "$prefix/lib/$(basename -- "$dep")" "$work/smoke"
-		codesign -f -s - "$work/smoke"
-	fi
-fi
-smoke_out=$("$work/smoke")
-echo "smoke: $smoke_out"
-case "$smoke_out" in
-"$version") ;;
-*) echo "zstd-build.sh: smoke version mismatch: got '$smoke_out', want '$version'" >&2; exit 1 ;;
-esac
+sh "$script_dir/library-smoke.sh" zstd "$version" "$prefix" "$os"
 
 {
 	echo "product=zstd"
@@ -111,6 +69,7 @@ esac
 	echo "install-prefix=/opt/zstd"
 	echo "cpu-baseline=$CPU_BASELINE"
 	echo "linker=$("$MOLD_LINKER" --version)"
+	if [ "$os" = cross ]; then darwin_cross_info; fi
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
 	echo "upstream-url=$url"
@@ -133,7 +92,9 @@ verify_extract "$asset" "$verify"
 	echo "zstd-build.sh: packaged archive layout unexpected" >&2
 	exit 1
 }
-if [ "$os" = macos ]; then
+if [ "$os" = cross ]; then
+	sh "$script_dir/library-smoke.sh" zstd "$version" "$verify/opt/zstd" "$os"
+elif [ "$os" = macos ]; then
 	for lib in "$verify"/opt/zstd/lib/*.dylib; do
 		codesign --verify "$lib"
 	done

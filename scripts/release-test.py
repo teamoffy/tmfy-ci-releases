@@ -24,6 +24,35 @@ def module(name):
 
 
 class Releases(unittest.TestCase):
+    def test_darwin_static_archive_requires_apple_index_and_arm64_members(self):
+        checker = module("check-darwin-library")
+        archive = self.root / "libzstd.a"
+        with patch.object(checker.subprocess, "check_output", return_value="Format: Mach-O arm64\n") as read:
+            archive.write_bytes(b"!<arch>\n/".ljust(68))
+            with self.assertRaisesRegex(ValueError, "Darwin archive index"):
+                checker.inspect(archive, self.root)
+            archive.write_bytes(b"!<arch>\n#1/12".ljust(68) + b"__.SYMDEF")
+            checker.inspect(archive, self.root)
+            read.return_value += "Format: elf64-littleaarch64\n"
+            with self.assertRaisesRegex(ValueError, "Mach-O arm64"):
+                checker.inspect(archive, self.root)
+
+    def test_darwin_install_name_and_metadata(self):
+        checker = module("check-darwin-library")
+        prefix = self.root / "zstd"
+        lib = prefix / "lib/libzstd.1.dylib"
+        lib.parent.mkdir(parents=True)
+        lib.touch()
+        info = ("  platform macos\n  minos 13.0\n  sdk 26.5\n  cmd LC_CODE_SIGNATURE\n"
+                "  cmd LC_ID_DYLIB\n  cmdsize 56\n  name /opt/zstd/lib/libzstd.1.dylib (offset 24)\n")
+        for original, replacement in (("13.0", "14.0"), ("macos", "ios"), ("26.5", "13.0"),
+                                      ("LC_CODE_SIGNATURE", "LC_UUID"), ("/opt/zstd/lib", "@rpath")):
+            with self.subTest(field=original), patch.object(
+                checker.subprocess, "check_output",
+                side_effect=["Format: Mach-O arm64\n", info.replace(original, replacement)]
+            ), self.assertRaises(ValueError):
+                checker.inspect(lib, prefix, library=True)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

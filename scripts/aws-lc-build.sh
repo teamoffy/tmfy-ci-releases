@@ -13,22 +13,18 @@ work="${AWS_LC_WORK:-$PWD/.aws-lc-work}"
 out="$work/out"
 prefix="$work/stage/opt/aws-lc"
 
-case "$(uname -s)" in
-Darwin) os=macos ;;
-Linux) os=linux ;;
-*) echo "aws-lc-build.sh: unsupported host $(uname -s)" >&2; exit 1 ;;
-esac
-
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=/dev/null
 . "$script_dir/lib.sh"
-require_native_platform aws-lc-build.sh "$platform"
+os=$(library_build_os aws-lc-build.sh "$platform")
 setup_cpu_baseline "$platform"
 rm -rf "$work"
 mkdir -p "$prefix" "$out"
 
 # ------------------------------------------------------------------ toolchain
-if [ "$os" = linux ]; then
+if [ "$os" = cross ]; then
+	setup_darwin_cross "$work" "$script_dir"
+elif [ "$os" = linux ]; then
 	apt_update
 	sudo apt-get install -y --no-install-recommends \
 		build-essential cmake ninja-build perl python3 zstd
@@ -54,13 +50,11 @@ src="$work/aws-lc-${version}"
 
 # Release build, shared libs; pin macOS dylib install names to /opt/aws-lc/lib.
 case "$os" in
-macos)
+macos | cross)
 	extra_cmake="-DCMAKE_INSTALL_NAME_DIR=/opt/aws-lc/lib"
-	smoke_ldflags="-Wl,-headerpad_max_install_names"
 	;;
 *)
 	extra_cmake=""
-	smoke_ldflags=""
 	;;
 esac
 # shellcheck disable=SC2086
@@ -76,46 +70,7 @@ cmake -S "$src" -B "$work/build" -G Ninja \
 cmake --build "$work/build" --parallel "$(ncpu)"
 DESTDIR="$work/stage" cmake --install "$work/build"
 
-# Smoke: link a tiny program against the installed libs and run it.
-cat >"$work/smoke.c" <<'EOF'
-#include <openssl/crypto.h>
-#include <openssl/evp.h>
-#include <stdio.h>
-#include <string.h>
-int main(void) {
-	static const char msg[] = "ci-releases";
-	unsigned char md[EVP_MAX_MD_SIZE];
-	unsigned int len = 0;
-	EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-	if (!ctx) return 2;
-	int ok = EVP_DigestInit_ex(ctx, EVP_sha256(), NULL) == 1 &&
-	         EVP_DigestUpdate(ctx, msg, sizeof(msg) - 1) == 1 &&
-	         EVP_DigestFinal_ex(ctx, md, &len) == 1;
-	EVP_MD_CTX_free(ctx);
-	if (!ok || len != 32) return 3;
-	printf("%s\n", OpenSSL_version(0));
-	return 0;
-}
-EOF
-# shellcheck disable=SC2086
-${CC:-cc} -fuse-ld=mold -O3 -I"$prefix/include" "$work/smoke.c" $smoke_ldflags \
-	-L"$prefix/lib" -lssl -lcrypto -Wl,-rpath,"$prefix/lib" \
-	-o "$work/smoke"
-if [ "$os" = macos ]; then
-	# Staged dylibs carry /opt/aws-lc install names; repoint the smoke binary
-	# at the staging dir.
-	install_name_tool \
-		-change /opt/aws-lc/lib/libssl.dylib "$prefix/lib/libssl.dylib" \
-		-change /opt/aws-lc/lib/libcrypto.dylib "$prefix/lib/libcrypto.dylib" \
-		"$work/smoke"
-	codesign -f -s - "$work/smoke"
-fi
-smoke_out=$("$work/smoke")
-echo "smoke: $smoke_out"
-echo "$smoke_out" | grep -qi aws-lc || {
-	echo "aws-lc-build.sh: smoke binary is not linked against aws-lc" >&2
-	exit 1
-}
+sh "$script_dir/library-smoke.sh" aws-lc "$version" "$prefix" "$os"
 
 if [ "$os" = macos ]; then
 	for lib in "$prefix/lib"/libcrypto*.dylib "$prefix/lib"/libssl*.dylib; do
@@ -139,6 +94,7 @@ fi
 	echo "install-prefix=/opt/aws-lc"
 	echo "cpu-baseline=$CPU_BASELINE"
 	echo "linker=$("$MOLD_LINKER" --version)"
+	if [ "$os" = cross ]; then darwin_cross_info; fi
 	echo "cflags=$CFLAGS"
 	echo "cxxflags=$CXXFLAGS"
 	echo "upstream-url=$url"
@@ -163,6 +119,7 @@ verify_extract "$asset" "$verify"
 	exit 1
 }
 case "$os" in
+cross) sh "$script_dir/library-smoke.sh" aws-lc "$version" "$verify/opt/aws-lc" "$os" ;;
 macos)
 	for lib in "$verify"/opt/aws-lc/lib/*.dylib; do
 		codesign --verify "$lib"

@@ -196,7 +196,7 @@ jobs:
           - platform: linux-arm64
             runs-on: ubuntu-26.04-arm
           - platform: darwin-arm64
-            runs-on: macos-26
+            runs-on: ubuntu-26.04-arm
     steps:
       - name: Clone the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -209,10 +209,9 @@ jobs:
           check-latest: true
           cache: false
       - name: Tune the runner
-        if: runner.os == 'Linux'
         run: sh scripts/runner-tune.sh apt discard
       - name: Restore GCC 16 cache
-        if: runner.os == 'Linux'
+        if: matrix.platform != 'darwin-arm64'
         uses: ./.github/actions/gcc16-cache
       - name: Build and pack aws-lc
         env:
@@ -259,7 +258,7 @@ jobs:
           - Upstream: https://github.com/aws/aws-lc/releases/tag/v${VERSION}
           - Upstream source sha256: \`${upstream_sha}\`
           - Build: cmake Release, shared libs (\`BUILD_SHARED_LIBS=1\`), tests off, \`DISABLE_CPU_JITTER_ENTROPY=ON\`
-          - Targets: linux-x64 (ubuntu-26.04 / gcc), linux-arm64 (ubuntu-26.04-arm / gcc), darwin-arm64 (macos-26 / clang)
+          - Targets: linux-x64 (ubuntu-26.04 / gcc), linux-arm64 (ubuntu-26.04-arm / gcc), darwin-arm64 (cross-compiled on Ubuntu ARM64 with Clang, mold and OSXCross Open SDK)
           - Layout: the archive root is \`opt/aws-lc\` — extract at \`/\` to install into \`/opt/aws-lc\`, then run \`sudo ldconfig\` on Linux. macOS dylibs carry \`/opt/aws-lc/lib\` install names.
           - Verify: \`sha256sum -c SHA256SUMS.txt\`
           - Licenses: Apache-2.0 OR ISC for AWS-LC's own files; code inherited from BoringSSL/OpenSSL keeps its original terms — see the upstream LICENSE
@@ -469,17 +468,16 @@ jobs:
           - platform: linux-arm64
             runs-on: ubuntu-26.04-arm
           - platform: darwin-arm64
-            runs-on: macos-26
+            runs-on: ubuntu-26.04-arm
     steps:
       - name: Clone the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
       - name: Tune the runner
-        if: runner.os == 'Linux'
         run: sh scripts/runner-tune.sh apt discard
       - name: Restore GCC 16 cache
-        if: runner.os == 'Linux'
+        if: matrix.platform != 'darwin-arm64'
         uses: ./.github/actions/gcc16-cache
       - name: Build and pack zlib-ng
         env:
@@ -526,7 +524,7 @@ jobs:
           - Upstream: https://github.com/zlib-ng/zlib-ng/releases/tag/${VERSION}
           - Upstream source sha256: \`${upstream_sha}\`
           - Build: cmake Release, shared libs (\`BUILD_SHARED_LIBS=ON\`), \`ZLIB_COMPAT=OFF\` (zlib-ng API: \`zlib-ng.h\`, \`-lz-ng\`)
-          - Targets: linux-x64 (ubuntu-26.04 / gcc), linux-arm64 (ubuntu-26.04-arm / gcc), darwin-arm64 (macos-26 / clang)
+          - Targets: linux-x64 (ubuntu-26.04 / gcc), linux-arm64 (ubuntu-26.04-arm / gcc), darwin-arm64 (cross-compiled on Ubuntu ARM64 with Clang, mold and OSXCross Open SDK)
           - Layout: the archive root is \`opt/zlib-ng\` — extract at \`/\` to install into \`/opt/zlib-ng\`, then run \`sudo ldconfig\` on Linux. macOS dylibs carry \`/opt/zlib-ng/lib\` install names.
           - Verify: \`sha256sum -c SHA256SUMS.txt\`
           - License: zlib (upstream)
@@ -912,17 +910,16 @@ jobs:
           - platform: linux-arm64
             runs-on: ubuntu-26.04-arm
           - platform: darwin-arm64
-            runs-on: macos-26
+            runs-on: ubuntu-26.04-arm
     steps:
       - name: Clone the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
       - name: Tune the runner
-        if: runner.os == 'Linux'
         run: sh scripts/runner-tune.sh apt discard
       - name: Restore GCC 16 cache
-        if: runner.os == 'Linux'
+        if: matrix.platform != 'darwin-arm64'
         uses: ./.github/actions/gcc16-cache
       - name: Build and pack zstd
         env:
@@ -969,7 +966,7 @@ jobs:
           - Upstream: https://github.com/facebook/zstd/releases/tag/v${VERSION}
           - Upstream source sha256: \`${upstream_sha}\`
           - Build: cmake Release, shared + static libs, programs included
-          - Targets: linux-x64 (ubuntu-26.04 / gcc), linux-arm64 (ubuntu-26.04-arm / gcc), darwin-arm64 (macos-26 / clang)
+          - Targets: linux-x64 (ubuntu-26.04 / gcc), linux-arm64 (ubuntu-26.04-arm / gcc), darwin-arm64 (cross-compiled on Ubuntu ARM64 with Clang, mold and OSXCross Open SDK)
           - Layout: the archive root is \`opt/zstd\` — extract at \`/\` to install into \`/opt/zstd\`, then run \`sudo ldconfig\` on Linux. macOS dylibs carry \`/opt/zstd/lib\` install names. Point builds at it via \`ZSTD_ROOT=/opt/zstd\`, \`-I/opt/zstd/include -L/opt/zstd/lib\`, or \`PKG_CONFIG_PATH=/opt/zstd/lib/pkgconfig\`.
           - Verify: \`sha256sum -c SHA256SUMS.txt\`
           - Licenses: BSD-3-Clause (library), GPL-2.0 (the \`zstd\` CLI programs)
@@ -1314,17 +1311,16 @@ jobs:
           - platform: linux-arm64
             runs-on: ubuntu-26.04-arm
           - platform: darwin-arm64
-            runs-on: macos-26
+            runs-on: ubuntu-26.04-arm
     steps:
       - name: Clone the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
       - name: Tune the runner
-        if: runner.os == 'Linux'
         run: sh scripts/runner-tune.sh apt discard
       - name: Restore GCC 16 cache
-        if: runner.os == 'Linux'
+        if: matrix.platform != 'darwin-arm64'
         uses: ./.github/actions/gcc16-cache
       - name: Build and pack SQLite
         env:
@@ -1332,6 +1328,7 @@ jobs:
           SQLITE_WORK: ${{ runner.temp }}/sqlite-build
         run: sh scripts/sqlite-build.sh "${{ needs.check.outputs.sqlite_version }}"
       - name: Verify installed SQLite
+        if: matrix.platform != 'darwin-arm64'
         env:
           VERSION: ${{ needs.check.outputs.sqlite_version }}
           PLATFORM: ${{ matrix.platform }}
@@ -1386,7 +1383,7 @@ jobs:
           - Upstream: https://www.sqlite.org/releaselog/${release_page}.html
           - Source archive SHA256 (measured): \`${upstream_sha}\`. The sqlite3.c SHA3-256 is verified against the upstream release log and recorded in BUILD-INFO.txt.
           - Build: shared/static libraries, dynamically linked CLI, FTS5, RTree, dbstat, column metadata, statement scan status, thread safety, and extension loading.
-          - Smoke-tested: shared-library SQL round trip and exact library/CLI version, both before packing and after extraction.
+          - Linux runs the library and CLI tests. macOS is cross-compiled on Ubuntu ARM64 with Clang, mold and OSXCross Open SDK. The build checks Mach-O metadata and links a consumer before and after packing.
           - Layout: extract at \`/\` to install into \`/opt/sqlite\`. Prepend \`/opt/sqlite/bin\` to PATH and select \`/opt/sqlite/lib/libsqlite3.so\` (\`libsqlite3.dylib\` on macOS) explicitly; system SQLite files are not replaced.
           - Verify: \`sha256sum -c SHA256SUMS.txt\`
           - License: public domain (SQLite)

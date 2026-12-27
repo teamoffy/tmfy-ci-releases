@@ -14,27 +14,32 @@ concurrency:
 
 jobs:
   validate-macos-aws-lc:
-    runs-on: macos-26
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
     steps:
       - name: Clone the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
-      - name: Check CPU baselines
-        run: sh scripts/cpu-baseline-test.sh
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
           check-latest: true
           cache: false
-      - name: Build AWS-LC regression version
+      - name: Cross-compile AWS-LC for Apple Silicon
         env:
           AWS_LC_PLATFORM: darwin-arm64
           AWS_LC_WORK: ${{ runner.temp }}/aws-lc-regression
           AWS_LC_UPSTREAM_SHA256: 52c7f98ffd296d267cc015ad4653d1ffae399db65b14421da4f5f7efc44becd2
         run: sh scripts/aws-lc-build.sh 5.12.0
+      - name: Check Darwin static archives and versioned dylib paths with Zstd
+        env:
+          TMFY_APT_UPDATED: 'true'
+          ZSTD_PLATFORM: darwin-arm64
+          ZSTD_WORK: ${{ runner.temp }}/zstd-regression
+          ZSTD_UPSTREAM_SHA256: 289bb207935e5b4f241239f9832e665fa6b9636c3f87f479e125371e13842b8e
+        run: sh scripts/zstd-build.sh 1.6.0
 
   validate:
     runs-on: ubuntu-26.04

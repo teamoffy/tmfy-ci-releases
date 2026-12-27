@@ -216,6 +216,17 @@ require_native_platform() {
 	}
 }
 
+# Only the four library recipes opt into cross compilation. All other
+# host/target combinations retain the native gate before any side effects.
+library_build_os() {
+	case "$(native_platform):$2" in
+	linux-arm64:darwin-arm64) echo cross ;;
+	*)
+		require_native_platform "$1" "$2" || return 1
+		case "$2" in darwin-*) echo macos ;; *) echo linux ;; esac ;;
+	esac
+}
+
 # require_linux <script-name> <why> — stop unless the host is Linux. The server
 # products only ever ship to Linux runners, so a macOS run would exercise a
 # different code path than CI for no benefit.
@@ -364,7 +375,8 @@ setup_cpu_baseline() {
 MOLD_VERSION=3.1.0
 
 install_pinned_mold() {
-	mold_name=ld.mold
+	# The Linux distribution selects its Mach-O backend by argv[0].
+	mold_name=${1:-ld.mold}
 	case "$(uname -s)-$(uname -m)" in
 	Linux-x86_64)
 		mold_target=x86_64-linux
@@ -401,8 +413,8 @@ install_pinned_mold() {
 			mv -f "$mold_tmp/mold" "$MOLD_LINKER"
 		) || return 1
 	fi
-	case "$("$MOLD_LINKER" --version)" in
-	"mold $MOLD_VERSION ("* | "mold-macho $MOLD_VERSION ("*) ;;
+	case "$mold_name:$("$MOLD_LINKER" --version)" in
+	"ld.mold:mold $MOLD_VERSION ("* | "ld64.mold:mold-macho $MOLD_VERSION ("*) ;;
 	*) echo "install_pinned_mold: expected mold $MOLD_VERSION at $MOLD_LINKER" >&2; return 1 ;;
 	esac
 	export MOLD_LINKER PATH="$mold_bin:$PATH"
@@ -556,6 +568,34 @@ setup_linux_toolchain() {
 setup_macos_toolchain() {
 	install_pinned_mold || return 1
 	export LDFLAGS="${LDFLAGS:+$LDFLAGS }-fuse-ld=mold"
+}
+
+setup_darwin_cross() {
+	apt_update
+	sudo apt-get install -y --no-install-recommends build-essential clang-21 llvm-21 \
+		cmake ninja-build perl python3 xz-utils zstd
+	export PATH="/usr/lib/llvm-21/bin:$PATH"
+	install_pinned_mold ld64.mold
+	open_sdk=MacOSX26.5-open-sdk-c5f472a.tar.xz
+	open_sdk_sha=8d47392136faf4d4052eec828c3efac8fed723e0361ae93f39f1b414a9f0018d
+	fetch "https://github.com/tpoechtrager/osxcross-open-sdk/releases/download/c5f472a/$open_sdk" \
+		"$1/$open_sdk" "$open_sdk_sha"
+	tar -xf "$1/$open_sdk" -C "$1"
+	DARWIN_SYSROOT=$(CDPATH='' cd -- "$1/MacOSX26.5.sdk" && pwd)
+	[ -s "$DARWIN_SYSROOT/OpenSDK.json" ]
+	export DARWIN_SYSROOT DARWIN_TARGET=arm64-apple-macos13.0
+	export CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib
+	# Request modern -platform_version so Clang passes both minOS and SDK
+	# version to mold. The legacy -macosx_version_min drops the SDK version.
+	export LDFLAGS="-fuse-ld=mold -mlinker-version=705"
+	export CMAKE_TOOLCHAIN_FILE="$2/darwin-arm64.cmake"
+}
+
+darwin_cross_info() {
+	echo "target=$DARWIN_TARGET"
+	echo "open-sdk=$open_sdk"
+	echo "open-sdk-sha256=$open_sdk_sha"
+	echo "ldflags=$LDFLAGS"
 }
 
 # verify_extract <asset.tar.zst> <dir> — fresh-extract for post-pack checks.

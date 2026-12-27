@@ -79,6 +79,31 @@ class Platforms(unittest.TestCase):
                                 env=self.env, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
 
+    def test_library_cross_build_is_limited_to_linux_arm64_for_apple_silicon(self):
+        for system, arch, target, result in (
+            ("Linux", "aarch64", "darwin-arm64", "cross"),
+            ("Linux", "aarch64", "linux-arm64", "linux"),
+            ("Linux", "x86_64", "linux-x64", "linux"),
+            ("Darwin", "arm64", "darwin-arm64", "macos"),
+            ("Linux", "aarch64", "darwin-x64", None),
+            ("Linux", "x86_64", "darwin-arm64", None),
+            ("Darwin", "arm64", "linux-arm64", None),
+        ):
+            with self.subTest(system=system, arch=arch, target=target):
+                self.host(system, arch)
+                probe = subprocess.run(
+                    ["sh", "-ec", '. "$1"; library_build_os test "$2"', "sh", str(SCRIPTS / "lib.sh"), target],
+                    env=self.env, capture_output=True, text=True)
+                if result:
+                    self.assertEqual(probe.returncode, 0, probe.stderr)
+                    self.assertEqual(probe.stdout.strip(), result)
+                else:
+                    self.assertNotEqual(probe.returncode, 0)
+        self.host("Linux", "aarch64")
+        native = self.run_script("libgit2-build.sh", ["1", "1"], LIBGIT2_PLATFORM="darwin-arm64")
+        self.assertIn("does not match", native.stderr)
+        self.assertNotIn("unexpected-tool", native.stderr)
+
     def test_bun_source_rejects_intel_mac_before_side_effects(self):
         self.host("Darwin", "x86_64")
         for script, args in (("bun-source-build.sh", ["1.5.0", "prepare"]),
